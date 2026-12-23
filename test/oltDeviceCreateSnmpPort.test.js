@@ -13,6 +13,7 @@ function mockModule(relativePath, exports) {
 
 let lastInsertParams = null;
 const mockDb = {
+  withTransaction: fn => fn(mockDb),
   query: async (sql, params) => {
     if (/FROM router_devices/i.test(sql)) {
       return { rows: [{ id: 7 }], rowCount: 1 };

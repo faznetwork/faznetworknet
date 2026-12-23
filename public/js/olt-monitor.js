@@ -7,16 +7,23 @@
     { key: 'low_rx', label: 'Low RX', color: '#f59e0b' },
     { key: 'offline', label: 'Offline', color: '#ef4444' },
     { key: 'high_rx', label: 'High RX', color: '#8b5cf6' },
-    { key: 'unknown', label: 'Unknown', color: '#94a3b8' }
+    { key: 'unknown', label: 'Unknown', color: '#78716c' }
   ];
 
   const chartInstances = new Map();
+  const uplinkState = new Map();
+  const uplinkInFlight = new Set();
   let autoRefreshTimer = null;
+  let uplinkTimer = null;
 
   function clearAutoRefresh() {
     if (autoRefreshTimer) {
       clearInterval(autoRefreshTimer);
       autoRefreshTimer = null;
+    }
+    if (uplinkTimer) {
+      clearInterval(uplinkTimer);
+      uplinkTimer = null;
     }
   }
 
@@ -39,6 +46,34 @@
     if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
     if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
     return d.toLocaleString();
+  }
+
+  function formatAge(dev) {
+    if (Number.isFinite(Number(dev?.observation_age_seconds))) {
+      const s = Math.max(0, Math.floor(Number(dev.observation_age_seconds)));
+      if (s < 60) return 'Just now';
+      if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+      if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+      return `${Math.floor(s / 86400)}d ago`;
+    }
+    return formatRelativeTime(dev?.last_live_observation_at || dev?.last_fetched_at);
+  }
+
+  function formatMbps(bps) {
+    if (!Number.isFinite(Number(bps))) return '—';
+    const mbps = Number(bps) / 1e6;
+    return (mbps >= 100 ? mbps.toFixed(1) : mbps.toFixed(2)) + ' Mbps';
+  }
+
+  function buildSparklineSvg(points) {
+    const vals = Array.isArray(points) ? points.slice(-12) : [];
+    if (vals.length < 2) {
+      return '<svg width="84" height="22" viewBox="0 0 84 22" aria-hidden="true"><line x1="2" y1="11" x2="82" y2="11" stroke="#e7e5e4" stroke-width="1.5" stroke-dasharray="2 2"/></svg>';
+    }
+    const max = Math.max(1, ...vals);
+    const step = 80 / Math.max(1, vals.length - 1);
+    const pts = vals.map((v, i) => `${(2 + i * step).toFixed(1)},${(20 - (v / max) * 18).toFixed(1)}`).join(' ');
+    return `<svg width="84" height="22" viewBox="0 0 84 22" aria-hidden="true"><polyline fill="none" stroke="#10b981" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/></svg>`;
   }
 
   function destroyCharts() {
@@ -74,10 +109,10 @@
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = '#1c1917';
         ctx.font = '700 18px Inter, system-ui, sans-serif';
         ctx.fillText(String(total), cx, cy - 7);
-        ctx.fillStyle = '#64748b';
+        ctx.fillStyle = '#57534e';
         ctx.font = '600 10px Inter, system-ui, sans-serif';
         ctx.fillText('ONUs', cx, cy + 10);
         ctx.restore();
@@ -90,7 +125,7 @@
         labels: hasData ? meta.map((m) => m.label) : ['No ONUs'],
         datasets: [{
           data: hasData ? counts : [1],
-          backgroundColor: hasData ? meta.map((m) => m.color) : ['#e2e8f0'],
+          backgroundColor: hasData ? meta.map((m) => m.color) : ['#e7e5e4'],
           borderWidth: 2,
           borderColor: '#ffffff',
           hoverOffset: 3
@@ -110,12 +145,53 @@
     chartInstances.set(String(oltId), chart);
   }
 
+  function freshnessBadgeHtml(dev) {
+    const st = String(dev.connection_state || (dev.connected ? 'fresh' : 'unavailable')).toLowerCase();
+    const map = {
+      fresh: { label: 'Fresh', cls: 'bg-success-subtle text-success border-success-subtle' },
+      stale: { label: 'Stale', cls: 'bg-warning-subtle text-warning-emphasis border-warning-subtle' },
+      degraded: { label: 'Degraded', cls: 'bg-warning-subtle text-warning-emphasis border-warning-subtle' },
+      unavailable: { label: 'Unavailable', cls: 'bg-danger-subtle text-danger border-danger-subtle' }
+    };
+    const info = map[st] || map.unavailable;
+    return `<span class="badge rounded-pill border ${info.cls}"><i class="bi bi-circle-fill me-1" style="font-size:7px"></i>${esc(info.label)}</span>`;
+  }
+
+  function renderUplinkBoxHtml(dev) {
+    const st = uplinkState.get(String(dev.id));
+    if (dev.capabilities && dev.capabilities.live_uplink_traffic === false) {
+      return '<div class="olt-uplink-box mt-3 d-flex align-items-center justify-content-between small text-muted"><span><i class="bi bi-activity me-1"></i>Uplink / PON</span><span>Unavailable</span></div>';
+    }
+    const ifaces = Array.isArray(st?.interfaces) ? st.interfaces : [];
+    const selectedName = st?.selected || ifaces.find((i) => /^GE/i.test(i.name) && (i.rxBytes > 0 || i.txBytes > 0))?.name || ifaces[0]?.name || '';
+    const active = ifaces.find((i) => i.name === selectedName) || ifaces[0] || null;
+    const options = ifaces.length
+      ? ifaces.map((i) => `<option value="${esc(i.name)}"${i.name === selectedName ? ' selected' : ''}>${esc(i.name)}</option>`).join('')
+      : '<option value="">Loading…</option>';
+    const rxText = active && active.status === 'live' ? formatMbps(active.rxBps) : (st?.unavailable ? 'Unavailable' : '—');
+    const txText = active && active.status === 'live' ? formatMbps(active.txBps) : (st?.unavailable ? 'Unavailable' : '—');
+    const history = (st?.history && selectedName && st.history[selectedName]) || [];
+    return `
+      <div class="olt-uplink-box mt-3" data-olt-uplink-box="${esc(dev.id)}">
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+          <span class="small fw-semibold text-dark"><i class="bi bi-activity text-success me-1"></i>Traffic</span>
+          <select class="form-select form-select-sm py-0 px-2 w-auto" style="font-size:12px" data-olt-uplink-select="${esc(dev.id)}" aria-label="Select OLT interface">${options}</select>
+        </div>
+        <div class="d-flex align-items-center justify-content-between gap-2 small">
+          <div class="font-monospace">
+            <span class="text-success me-2">↓ ${esc(rxText)}</span>
+            <span class="text-primary">↑ ${esc(txText)}</span>
+          </div>
+          <div class="flex-shrink-0">${buildSparklineSvg(history)}</div>
+        </div>
+      </div>`;
+  }
+
   function renderCardHtml(dev) {
     const meta = bucketsMeta();
     const b = dev.buckets || {};
-    const statusBadge = dev.connected
-      ? '<span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle"><i class="bi bi-circle-fill me-1" style="font-size:7px"></i>Connected</span>'
-      : '<span class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-circle-fill me-1" style="font-size:7px"></i>Offline</span>';
+    const statusBadge = freshnessBadgeHtml(dev);
+    const ageText = formatAge(dev);
     const vendorBadge = dev.vendor
       ? `<span class="badge text-bg-light border text-dark">${esc(dev.vendor)}</span>`
       : '';
@@ -169,14 +245,15 @@
                 ${legendHtml}
               </div>
             </div>
+            ${renderUplinkBoxHtml(dev)}
           </div>
           <div class="card-footer bg-white border-top py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2 small">
             <div class="text-muted">
               <span class="fw-semibold text-dark">${Number(dev.pppoe_count || 0)}</span> PPPoE
-              · <span title="${esc(dev.last_fetched_at || '')}">${esc(formatRelativeTime(dev.last_fetched_at))}</span>
+              · <span title="${esc(dev.last_live_observation_at || dev.last_fetched_at || '')}">${esc(ageText)}</span>
             </div>
             <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-olt-open-detail="${esc(dev.id)}">System Info</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-olt-system-info="${esc(dev.id)}">System Info</button>
             <button type="button" class="btn btn-sm btn-outline-primary" data-olt-fetch="${esc(dev.id)}">
               <i class="bi bi-arrow-repeat me-1"></i>Fetch data
             </button>
@@ -232,21 +309,27 @@
       </select>`;
     }
 
+    const freshCount = devices.filter((d) => d.connection_state === 'fresh' || d.connected).length;
+    const totalOnusAll = devices.reduce((sum, d) => sum + Number(d.total_onus || 0), 0);
+
     dynamic.innerHTML = `
       <section class="admin-view p-3" id="oltDashboardSection">
-        <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-          <div class="me-auto">
-            <div class="small text-primary fw-bold">FIBER OPERATIONS</div>
-            <h3 class="mb-0">OLT Dashboard</h3>
+        <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+          <div class="d-flex flex-wrap align-items-center gap-2 small text-muted">
+            <span class="badge bg-light text-dark border fw-semibold">${devices.length} OLT${devices.length === 1 ? '' : 's'}</span>
+            <span class="badge bg-success-subtle text-success border border-success-subtle">${freshCount} Fresh</span>
+            <span class="badge bg-light text-dark border">${totalOnusAll} ONUs</span>
           </div>
-          <select id="oltAutoRefreshSelect" class="form-select form-select-sm w-auto" aria-label="Auto refresh">
-            <option value="0">Auto: Off</option>
-            <option value="30">Auto: 30s</option>
-            <option value="60">Auto: 60s</option>
-          </select>
-          <button class="btn btn-outline-secondary btn-sm" id="oltRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
-          <button class="btn btn-primary btn-sm" id="oltAddBtn"><i class="bi bi-plus-lg me-1"></i>Add OLT</button>
-          <button class="btn btn-outline-secondary btn-sm" id="oltMikrotikBtn"><i class="bi bi-router me-1"></i>MikroTik Management</button>
+          <div class="d-flex flex-wrap gap-2 align-items-center">
+            <select id="oltAutoRefreshSelect" class="form-select form-select-sm w-auto" aria-label="Auto refresh">
+              <option value="0">Auto: Off</option>
+              <option value="30">Auto: 30s</option>
+              <option value="60">Auto: 60s</option>
+            </select>
+            <button class="btn btn-outline-secondary btn-sm" id="oltRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+            <button class="btn btn-primary btn-sm" id="oltAddBtn"><i class="bi bi-plus-lg me-1"></i>Add OLT</button>
+            <button class="btn btn-outline-secondary btn-sm" id="oltMikrotikBtn"><i class="bi bi-router me-1"></i>MikroTik Management</button>
+          </div>
         </div>
         <div id="oltOutageBannerHost" class="mb-3"></div>
         <div class="card bg-white border rounded-3 shadow-sm mb-3">
@@ -270,6 +353,55 @@
       </section>`;
 
     devices.forEach((dev) => renderDonut(dev.id, dev));
+
+    async function pollCardUplink(dev) {
+      const id = String(dev.id);
+      if (dev.capabilities && dev.capabilities.live_uplink_traffic === false) return;
+      if (uplinkInFlight.has(id) || (typeof document !== 'undefined' && document.hidden)) return;
+      const box = document.querySelector(`[data-olt-uplink-box="${id}"]`);
+      if (!box) return;
+      uplinkInFlight.add(id);
+      try {
+        const res = await jsonFetch(`/api/olt/${encodeURIComponent(id)}/uplink-traffic`, { timeout: 10000 });
+        if (!document.getElementById('oltDashboardSection')) return;
+        const prev = uplinkState.get(id) || { history: {} };
+        const interfaces = Array.isArray(res?.interfaces) ? res.interfaces : [];
+        const history = { ...(prev.history || {}) };
+        for (const iface of interfaces) {
+          if (iface.status === 'live' && Number.isFinite(Number(iface.rxBps))) {
+            const arr = Array.isArray(history[iface.name]) ? history[iface.name].slice(-11) : [];
+            arr.push(Math.round((Number(iface.rxBps) + Number(iface.txBps || 0)) / 1e4) / 100);
+            history[iface.name] = arr;
+          }
+        }
+        uplinkState.set(id, {
+          interfaces,
+          selected: prev.selected || '',
+          unavailable: !res?.available,
+          history
+        });
+        const currentBox = document.querySelector(`[data-olt-uplink-box="${id}"]`);
+        if (currentBox) currentBox.outerHTML = renderUplinkBoxHtml(dev);
+      } catch (_) {
+        const prev = uplinkState.get(id) || { history: {} };
+        uplinkState.set(id, { ...prev, unavailable: true });
+      } finally {
+        uplinkInFlight.delete(id);
+      }
+    }
+
+    const pollAllUplinks = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      devices.forEach((dev) => void pollCardUplink(dev));
+    };
+    pollAllUplinks();
+    uplinkTimer = setInterval(() => {
+      if (!document.getElementById('oltDashboardSection')) {
+        clearAutoRefresh();
+        return;
+      }
+      pollAllUplinks();
+    }, 8000);
 
     const autoSel = document.getElementById('oltAutoRefreshSelect');
     const savedSec = Number(root.sessionStorage?.getItem('olt_auto_refresh_sec') || 0);
@@ -377,7 +509,35 @@
     routerFilter?.addEventListener('change', applySearch);
     zoneFilter?.addEventListener('change', applySearch);
 
+    section.addEventListener('change', (ev) => {
+      const sel = ev.target.closest('[data-olt-uplink-select]');
+      if (!sel) return;
+      const id = String(sel.dataset.oltUplinkSelect);
+      const prev = uplinkState.get(id) || { history: {} };
+      uplinkState.set(id, { ...prev, selected: sel.value });
+      const dev = devices.find((d) => String(d.id) === id);
+      const box = document.querySelector(`[data-olt-uplink-box="${id}"]`);
+      if (dev && box) box.outerHTML = renderUplinkBoxHtml(dev);
+    });
+
     section.addEventListener('click', async (ev) => {
+      if (ev.target.closest('[data-olt-uplink-box]')) {
+        ev.stopPropagation();
+        return;
+      }
+      const sysBtn = ev.target.closest('[data-olt-system-info]');
+      if (sysBtn) {
+        ev.stopPropagation();
+        const oltId = sysBtn.dataset.oltSystemInfo;
+        const dev = devices.find((d) => String(d.id) === String(oltId));
+        const raw = rawOlts.find((d) => String(d.id) === String(oltId));
+        const merged = raw ? { ...dev, ...raw, routerName: raw.routerName || dev?.router_name || null, zoneName: raw.zoneName || dev?.zone_name || null } : dev;
+        if (merged) {
+          if (typeof opts.onOpenSystemInfo === 'function') opts.onOpenSystemInfo(merged);
+          else onOpenDetail(merged);
+        }
+        return;
+      }
       const fetchBtn = ev.target.closest('[data-olt-fetch]');
       if (fetchBtn) {
         const oltId = fetchBtn.dataset.oltFetch;

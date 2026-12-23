@@ -575,12 +575,12 @@ function oltStatusLabel(status){
  if(s==='power_off'||s==='poweroff'||s==='dying_gasp')return'Power Off';
  return status?String(status):'—';
 }
-function oltDbm(value){const n=Number(value);return Number.isFinite(n)?n.toFixed(1)+' dBm':'—';}
+function oltDbm(value){if(value==null||String(value).trim()==='')return '—';const n=Number(value);return Number.isFinite(n)?n.toFixed(1)+' dBm':'—';}
 async function loadOltTelemetry(refresh){
  if(oltTelemetryBusy)return;oltTelemetryBusy=true;
  const badge=$('oltHealthBadge'),note=$('oltTelemetryNote'),observed=$('oltObservedAt');
  try{
-  const d=await api('/api/olt/customers/'+encodeURIComponent(id)+'/telemetry'+(refresh?'?refresh=1':''),{timeout:15000});
+  const d=await api('/api/olt/customers/'+encodeURIComponent(id)+'/telemetry'+(refresh?'/refresh':''),{method:refresh?'POST':'GET',timeout:15000});
   if(!d||d.success===false||d.mappingVerified===false)throw new Error((d&&d.message)||'OLT telemetry unavailable');
   const hasReading=d.onuMac||d.onuId||d.ponPort||d.rxPowerDbm!=null;
   const health=oltHealthInfo(d.rxPowerDbm,d.status);

@@ -74,7 +74,46 @@ async function testDevice(device, opts = {}) {
   };
 }
 
+function hasSshCredentials(device) {
+  const ip = String(device?.management_ip || device?.managementIp || '').trim();
+  const user = String(device?.management_username || device?.managementUsername || '').trim();
+  const hasPass = Boolean(
+    device?.hasManagementPassword ||
+    device?.encryptedManagementPassword ||
+    device?.management_password ||
+    device?.managementPassword
+  );
+  return Boolean(ip && user && hasPass);
+}
+
+function hasSnmpCredentials(device) {
+  const ip = String(device?.management_ip || device?.managementIp || '').trim();
+  const hasComm = Boolean(
+    device?.hasSnmpCommunity ||
+    device?.snmpCommunityEncrypted ||
+    device?.snmp_community ||
+    device?.snmpCommunity
+  );
+  return Boolean(ip && hasComm);
+}
+
+function capabilities(device) {
+  const verified = deviceVendor(device) === 'vsol' && deviceTechnology(device) === 'epon';
+  const ssh = verified && hasSshCredentials(device);
+  const snmp = verified && hasSnmpCredentials(device);
+  return {
+    instant_reboot: ssh,
+    scheduled_reboot: verified,
+    enable_onu: false,
+    disable_onu: false,
+    reset_onu: ssh,
+    deregister_onu: ssh,
+    live_uplink_traffic: snmp
+  };
+}
+
 module.exports = {
+  capabilities,
   getVendorProfile,
   listVendorProfiles,
   missingOidSlots,

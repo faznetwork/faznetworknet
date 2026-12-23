@@ -407,7 +407,9 @@ test('a successful push records last_seen_at and clears the stale test error on 
   assert.equal(res.statusCode, 200);
   const seen = calls.find((c) => c.sql.includes('UPDATE network_devices SET last_seen_at'));
   assert.ok(seen, 'must record last_seen_at on the device');
-  assert.deepEqual(seen.params, [7]);
+  assert.equal(seen.params[0], 7);
+  assert.ok(seen.params[1] instanceof Date);
+  assert.ok(seen.params[1].getTime() <= Date.now());
   const lastTest = calls.find((c) => c.sql.includes('UPDATE network_devices SET last_test_at'));
   assert.ok(lastTest, 'must record the last test result on the device');
   assert.equal(lastTest.params[1], 'ok');

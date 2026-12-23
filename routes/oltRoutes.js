@@ -33,8 +33,10 @@ router.post('/bind', adminOnly, controller.bindOnu);
 // Clear a customer's ONU link (a wrong or manual link).
 router.post('/unbind', adminOnly, controller.unbindOnu);
 
-// Customer 360 live telemetry (DB cache; optional bounded refresh).
+// GET is observational. Explicit refresh may persist measurements.
 router.get('/customers/:id/telemetry', adminOrStaff, controller.customerTelemetry);
+
+router.post('/customers/:id/telemetry/refresh', adminOnly, controller.customerTelemetry);
 
 // Per-device operations.
 router.post('/:id/test', adminOnly, controller.testOlt);
@@ -47,9 +49,11 @@ router.patch('/inventory/:id/splitter', adminOnly, controller.updateOnuSplitter)
 router.get('/:id/system-info', adminOnly, controller.oltSystemInfo);
 router.get('/:id/alarms', adminOnly, controller.oltAlarms);
 router.get('/:id/pon-ports', adminOnly, controller.oltPonPorts);
+router.get('/:id/uplink-traffic', adminOnly, controller.oltUplinkTraffic);
 router.get('/:id/onu-detail', adminOnly, controller.oltOnuDetail);
 router.post('/:id/onu/reboot', adminOnly, controller.oltRebootOnu);
 router.post('/:id/onu/enabled', adminOnly, controller.oltSetOnuEnabled);
+router.post('/:id/onu/reset', adminOnly, controller.oltResetOnu);
 router.post('/:id/onu/deregister', adminOnly, controller.oltDeregisterOnu);
 router.post('/:id/onu/setup-pppoe', adminOnly, controller.oltSetupOnuPppoe);
 router.get('/:id/vlans', adminOnly, controller.oltVlans);

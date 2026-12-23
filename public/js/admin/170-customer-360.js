@@ -64,7 +64,7 @@
             if(s==='los'||s==='power_off'||s==='poweroff')return 'text-bg-danger';
             return 'text-bg-secondary';
         }
-        function oltDbm(value){const n=Number(value);return Number.isFinite(n)?n.toFixed(1)+' dBm':'—';}
+        function oltDbm(value){if(value==null||String(value).trim()==='')return '—';const n=Number(value);return Number.isFinite(n)?n.toFixed(1)+' dBm':'—';}
         function oltFreshnessLabel(freshness,observedAt){
             const when=observedAt?new Date(observedAt):null;
             const whenText=when&&!Number.isNaN(when.getTime())?when.toLocaleString():'';

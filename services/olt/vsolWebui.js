@@ -96,6 +96,12 @@ function request(target, { method = 'GET', path = '/', body = null, cookie = '',
     }
     const options = {
       host: target.host,
+      signal: target.signal,
+      // Never let DNS resolve a hostname to a managed VPN address.
+      lookup(host, options, callback) {
+        require('../routerEndpointPolicy').dialHost(host).then(ip =>
+          options.all ? callback(null, [{address:ip,family:4}]) : callback(null,ip,4), callback);
+      },
       port: target.port,
       path,
       method,
@@ -104,7 +110,9 @@ function request(target, { method = 'GET', path = '/', body = null, cookie = '',
       // Scoped to this single request; the OLT presents a self-signed cert.
       ...(isHttps ? { rejectUnauthorized: false } : {})
     };
+    target.signal?.throwIfAborted();
     const req = (isHttps ? https : http).request(options, (res) => {
+      res.on('error', reject);
       const chunks = [];
       let size = 0;
       res.on('data', (chunk) => {
@@ -281,12 +289,14 @@ async function login(target, { username, password, timeoutMs }) {
  * Returns { readings, macRows, ponPages, macPages, notes }.
  * OPM failure throws; the MAC table is enrichment and degrades to a note.
  */
-async function fetchWebuiTelemetry(device, { timeoutMs = 8000, tenantWebuiUrl = '' } = {}) {
+async function fetchWebuiTelemetry(device, { timeoutMs = 8000, tenantWebuiUrl = '', signal } = {}) {
   const target = webuiTarget(device, { tenantWebuiUrl });
   if (!target) throw new Error('OLT has no Web UI URL configured (oid_overrides.webuiUrl or the tenant olt_webui_url setting).');
   const username = String(device?.management_username || device?.managementUsername || '');
   const password = String(device?.management_password || device?.managementPassword || '');
   if (!username || !password) throw new Error('OLT has no management username/password for the Web UI.');
+  target.signal = signal;
+  signal?.throwIfAborted();
   let cookie = await login(target, { username, password, timeoutMs });
   try {
   const notes = [];
@@ -313,6 +323,7 @@ async function fetchWebuiTelemetry(device, { timeoutMs = 8000, tenantWebuiUrl = 
       ponPages += 1;
       for (const r of parseOpmRows(html)) byOnu.set(r.onuId, r);
     } catch (error) {
+      signal?.throwIfAborted();
       notes.push('OPM ' + pon.label + ': ' + error.message);
     }
   }
@@ -332,10 +343,12 @@ async function fetchWebuiTelemetry(device, { timeoutMs = 8000, tenantWebuiUrl = 
         macPages += 1;
         macRows.push(...parseMacRows(html));
       } catch (error) {
+        signal?.throwIfAborted();
         notes.push('MAC ' + port.label + ': ' + error.message);
       }
     }
   } catch (error) {
+    signal?.throwIfAborted();
     notes.push('MAC table unavailable: ' + error.message);
   }
 
@@ -775,12 +788,14 @@ function buildRebootOltPayload() {
  * V-SOL web session slots never leak. call(method, path, body) returns
  * the response HTML and throws on HTTP/session rejection.
  */
-async function withWebuiSession(device, { timeoutMs = 8000, tenantWebuiUrl = '' } = {}, fn) {
+async function withWebuiSession(device, { timeoutMs = 8000, tenantWebuiUrl = '', signal } = {}, fn) {
   const target = webuiTarget(device, { tenantWebuiUrl });
   if (!target) throw new Error('OLT has no Web UI URL configured (oid_overrides.webuiUrl or the tenant olt_webui_url setting).');
   const username = String(device?.management_username || device?.managementUsername || '');
   const password = String(device?.management_password || device?.managementPassword || '');
   if (!username || !password) throw new Error('OLT has no management username/password for the Web UI.');
+  target.signal = signal;
+  signal?.throwIfAborted();
   let cookie = await login(target, { username, password, timeoutMs });
   const call = async (method, path, body) => {
     const res = await request(target, { method, path, body, cookie, timeoutMs });

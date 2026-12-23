@@ -1,0 +1,256 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const db = require('../db');
+const ctl = require('../controllers/oltController');
+const olt = require('../services/olt');
+const vsol = require('../services/olt/vsol');
+const vsolCli = require('../services/olt/vsolCli');
+const vsolWebui = require('../services/olt/vsolWebui');
+const { sshShellSession } = require('../services/olt/transports/cli');
+const { run } = require('../services/olt/coordinator');
+
+const pilot = {
+  id: 11,
+  tenantId: 1,
+  deviceType: 'olt',
+  name: 'V-SOL',
+  vendor: 'V-SOL',
+  technology: 'epon',
+  managementIp: '10.200.11.2',
+  managementPort: 161,
+  snmpPort: null,
+  snmpVersion: 'v2c',
+  connectionMode: 'direct',
+  protocol: 'snmp',
+  managementUsername: 'rabbi',
+  encryptedManagementPassword: null,
+  hasManagementPassword: true,
+  hasSnmpCommunity: true,
+  oidOverrides: {}
+};
+
+const res = () => ({
+  statusCode: 200,
+  status(code) { this.statusCode = code; return this; },
+  set() { return this; },
+  json(body) { this.body = body; return this; }
+});
+const req = { tenantId: 1, params: { id: '11' }, auth: { role: 'admin', id: 1 }, query: {} };
+
+function makeFakeSshClient({ failCommand = null, hangOnCommand = null, destroyedRef = null } = {}) {
+  const sent = [];
+  class FakeClient extends EventEmitter {
+    connect() {
+      setImmediate(() => this.emit('ready'));
+    }
+    shell(_opts, cb) {
+      const stream = new EventEmitter();
+      stream.writable = true;
+      let inEnablePass = false;
+      let mode = 'user';
+      stream.write = (data) => {
+        const line = String(data).replace(/\r?\n$/, '');
+        if (line === ' ') return true;
+        sent.push(line);
+        setImmediate(() => {
+          if (hangOnCommand && line === hangOnCommand) return;
+          if (line === 'enable') {
+            inEnablePass = true;
+            stream.emit('data', Buffer.from('Password: '));
+            return;
+          }
+          if (inEnablePass) {
+            inEnablePass = false;
+            mode = 'priv';
+            stream.emit('data', Buffer.from('\r\nRabbi_Atwari# '));
+            return;
+          }
+          if (failCommand && line === failCommand) {
+            stream.emit('data', Buffer.from('\r\n% Unknown command.\r\nRabbi_Atwari# '));
+            return;
+          }
+          if (line === 'configure terminal') mode = 'config';
+          else if (line.startsWith('interface epon ')) mode = 'pon';
+          else if (line === 'end') mode = 'priv';
+          const prompt = mode === 'user' ? 'Rabbi_Atwari> '
+            : mode === 'config' ? 'Rabbi_Atwari(config)# '
+            : mode === 'pon' ? 'Rabbi_Atwari(config-pon-0/1)# '
+            : 'Rabbi_Atwari# ';
+          stream.emit('data', Buffer.from('\r\n' + prompt));
+        });
+        return true;
+      };
+      stream.close = () => { stream.writable = false; };
+      cb(null, stream);
+      setImmediate(() => stream.emit('data', Buffer.from('Rabbi_Atwari> ')));
+    }
+    destroy() {
+      if (destroyedRef) destroyedRef.count += 1;
+    }
+    end() {}
+  }
+  return { FakeClient, sent };
+}
+
+test('capabilities unlock verified V-SOL EPON SSH/SNMP controls and keep enable/disable false', () => {
+  assert.deepEqual(olt.capabilities(pilot), {
+    instant_reboot: true,
+    scheduled_reboot: true,
+    enable_onu: false,
+    disable_onu: false,
+    reset_onu: true,
+    deregister_onu: true,
+    live_uplink_traffic: true
+  });
+  const noCreds = olt.capabilities({ ...pilot, hasManagementPassword: false, hasSnmpCommunity: false });
+  assert.equal(noCreds.instant_reboot, false);
+  assert.equal(noCreds.reset_onu, false);
+  assert.equal(noCreds.deregister_onu, false);
+  assert.equal(noCreds.live_uplink_traffic, false);
+  assert.equal(noCreds.scheduled_reboot, true);
+});
+
+test('sshShellSession handles enable prompt, paging disable, and CLI errors', async () => {
+  const destroyedRef = { count: 0 };
+  const { FakeClient, sent } = makeFakeSshClient({ destroyedRef });
+  const result = await sshShellSession({
+    host: '10.200.11.2',
+    username: 'rabbi',
+    password: 'secret',
+    commands: ['configure terminal', 'interface epon 0/1', 'onu 3 ctc reset', 'end'],
+    Client: FakeClient
+  });
+  assert.equal(result.supported, true);
+  assert.deepEqual(sent, [
+    'enable',
+    'secret',
+    'terminal length 0',
+    'configure terminal',
+    'interface epon 0/1',
+    'onu 3 ctc reset',
+    'end',
+    'exit'
+  ]);
+  assert.ok(destroyedRef.count >= 1);
+
+  const bad = makeFakeSshClient({ failCommand: 'bad cmd' });
+  await assert.rejects(
+    () => sshShellSession({
+      host: '10.200.11.2',
+      username: 'rabbi',
+      password: 'secret',
+      commands: ['bad cmd'],
+      Client: bad.FakeClient
+    }),
+    /OLT CLI rejected "bad cmd"/
+  );
+});
+
+test('vsolCli generates exact verified commands for instant reboot, reset, and deregister', async () => {
+  const device = { ...pilot, managementPassword: 'secret' };
+  const f1 = makeFakeSshClient();
+  const r1 = await vsolCli.instantRebootOnu(device, 'EPON0/1:3', { Client: f1.FakeClient });
+  assert.equal(r1.mode, 'instant');
+  assert.equal(r1.command, 'onu 3 ctc reset');
+  assert.ok(f1.sent.includes('interface epon 0/1'));
+  assert.ok(f1.sent.includes('onu 3 ctc reset'));
+
+  const f2 = makeFakeSshClient();
+  const r2 = await vsolCli.resetOnu(device, 'EPON0/1:4', { Client: f2.FakeClient });
+  assert.equal(r2.command, 'reset onu auth onuid 4');
+
+  const f3 = makeFakeSshClient();
+  const r3 = await vsolCli.deregisterOnu(device, 'EPON0/1:5', { Client: f3.FakeClient });
+  assert.equal(r3.command, 'deregister onu auth onuid 5');
+});
+
+test('coordinator aborts hanging SSH session once with zero auto-retry', async () => {
+  const destroyedRef = { count: 0 };
+  const { FakeClient, sent } = makeFakeSshClient({ hangOnCommand: 'onu 7 ctc reset', destroyedRef });
+  const device = { ...pilot, managementPassword: 'secret' };
+  await assert.rejects(
+    () => run(device, { timeoutMs: 40 }, (signal) =>
+      vsolCli.instantRebootOnu(device, 'EPON0/1:7', { timeoutMs: 200, signal, Client: FakeClient })
+    ),
+    { statusCode: 504 }
+  );
+  assert.equal(sent.filter((c) => c === 'onu 7 ctc reset').length, 1);
+  assert.ok(destroyedRef.count >= 1);
+});
+
+test('oltController routes instant vs scheduled reboot, reset, deregister, and blocks enable/disable', async t => {
+  t.mock.method(db, 'query', async (sql) => {
+    if (sql.includes('FROM network_devices')) return { rows: [{ ...pilot, managementUsername: 'rabbi' }] };
+    return { rows: [], rowCount: 1 };
+  });
+  const cliReboot = t.mock.method(vsolCli, 'instantRebootOnu', async () => ({ ok: true, mode: 'instant' }));
+  const webReboot = t.mock.method(vsolWebui, 'rebootOnu', async () => ({ ok: true, mode: 'scheduled' }));
+  const cliReset = t.mock.method(vsolCli, 'resetOnu', async () => ({ ok: true }));
+  const cliDereg = t.mock.method(vsolCli, 'deregisterOnu', async () => ({ ok: true }));
+
+  const outInstant = res();
+  await ctl.oltRebootOnu({ ...req, body: { onuId: 'EPON0/1:3', mode: 'instant' } }, outInstant);
+  assert.equal(outInstant.statusCode, 200);
+  assert.equal(cliReboot.mock.calls.length, 1);
+  assert.equal(webReboot.mock.calls.length, 0);
+
+  const outSched = res();
+  await ctl.oltRebootOnu({ ...req, body: { onuId: 'EPON0/1:3', mode: 'scheduled' } }, outSched);
+  assert.equal(outSched.statusCode, 200);
+  assert.equal(webReboot.mock.calls.length, 1);
+
+  const outReset = res();
+  await ctl.oltResetOnu({ ...req, body: { onuId: 'EPON0/1:3', confirm: 'RESET' } }, outReset);
+  assert.equal(outReset.statusCode, 200);
+  assert.equal(cliReset.mock.calls.length, 1);
+
+  const outDereg = res();
+  await ctl.oltDeregisterOnu({ ...req, body: { onuId: 'EPON0/1:3', confirm: 'RESET' } }, outDereg);
+  assert.equal(outDereg.statusCode, 200);
+  assert.equal(cliDereg.mock.calls.length, 1);
+
+  const outEnable = res();
+  await ctl.oltSetOnuEnabled({ ...req, body: { onuId: 'EPON0/1:3', enable: true } }, outEnable);
+  assert.equal(outEnable.statusCode, 501);
+});
+
+test('pollUplinkTraffic computes bps from IF-MIB counters and returns Unavailable on failure', async () => {
+  let step = 0;
+  const walkFn = async ({ oid }) => {
+    if (oid === vsol.IF_MIB_OIDS.ifDescr) {
+      return [
+        { oid: oid + '.5', value: Buffer.from('GE0/5') },
+        { oid: oid + '.9', value: Buffer.from('EPON0/1') }
+      ];
+    }
+    if (oid === vsol.IF_MIB_OIDS.ifHCInOctets) {
+      const val = step === 0 ? Buffer.from('00000000000003e8', 'hex') : Buffer.from('0000000000000898', 'hex');
+      return [{ oid: oid + '.5', value: val }, { oid: oid + '.9', value: val }];
+    }
+    if (oid === vsol.IF_MIB_OIDS.ifHCOutOctets) {
+      const val = step === 0 ? Buffer.from('0000000000000100', 'hex') : Buffer.from('0000000000000200', 'hex');
+      return [{ oid: oid + '.5', value: val }, { oid: oid + '.9', value: val }];
+    }
+    return [];
+  };
+  const first = await vsol.pollUplinkTraffic(pilot, { now: 10000, walkFn });
+  assert.equal(first.available, true);
+  assert.equal(first.interfaces[0].status, 'awaiting_next_sample');
+
+  step = 1;
+  const second = await vsol.pollUplinkTraffic(pilot, { now: 12000, walkFn });
+  assert.equal(second.available, true);
+  assert.equal(second.interfaces[0].status, 'live');
+  assert.equal(second.interfaces[0].rxBps, 4800);
+  assert.equal(second.interfaces[0].txBps, 1024);
+
+  const failed = await vsol.pollUplinkTraffic(pilot, {
+    now: 14000,
+    walkFn: async () => { throw new Error('SNMP timeout'); }
+  });
+  assert.equal(failed.available, false);
+  assert.equal(failed.status, 'Unavailable');
+});

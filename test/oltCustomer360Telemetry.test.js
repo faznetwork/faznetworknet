@@ -1,6 +1,6 @@
 "use strict";
 // Customer 360 live OLT telemetry: the GET /customers/:id/telemetry
-// handler serves the DB cache (never a live poll unless ?refresh=1, and a
+// handler serves the DB cache (never a live poll unless POST, and a
 // failed refresh falls back to the cache), the health bands / freshness
 // helpers, and the Live OLT panels in both views. No live DB, no live OLT.
 
@@ -247,7 +247,7 @@ test("refresh path falls back to cached values when the poll throws", async (t) 
   installTelemetryDbStub(t, { customer: cachedCustomer(), inventory: inventoryRow() });
 
   const res = mockRes();
-  await oltController.customerTelemetry(req({ id: "5" }, {}, { refresh: "1" }), res);
+  await oltController.customerTelemetry({...req({ id: "5" }), method:"POST"}, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.success, true);
   assert.equal(poll.mock.calls.length, 1, "refresh must attempt one bounded poll");
@@ -299,7 +299,7 @@ test("refresh path serves the fresh reading when the poll succeeds", async (t) =
   });
   try {
     const res = mockRes();
-    await oltController.customerTelemetry({...req({ id: "5" }, {}, { refresh: "1" }), tenantId:43}, res);
+    await oltController.customerTelemetry({...req({ id: "5" }), method:"POST", tenantId:43}, res);
     assert.equal(res.statusCode, 200);
     assert.equal(poll.mock.calls.length, 1);
     assert.equal(customerReads, 2, "handler must re-read the customer after a successful refresh");
@@ -324,7 +324,7 @@ test("customer-profile.ejs has the Live OLT panel and fetches the telemetry endp
   }
   assert.match(view, /\/api\/olt\/customers\/.*\/telemetry/);
   assert.match(view, /loadOltTelemetry/);
-  assert.match(view, /\?refresh=1/);
+  assert.ok(view.includes("refresh?'/refresh':''") && view.includes("method:refresh?'POST':'GET'"));
   assert.match(view, /\/js\/olt-signal-health\.js/);
   assert.match(view, /id="oltSerialOrHealthLabel"/);
   assert.match(view, /id="oltSignalHealthSlot"/);

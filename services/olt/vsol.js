@@ -242,15 +242,24 @@ function deviceSnmp(device) {
  * Returns { readings, ponPortsDetected, onuCount }.
  * Throws on SNMP failure (caller turns it into a bounded diagnostic).
  */
-async function pollVsol(device, { timeoutMs = 5000 } = {}) {
+// Drain sibling walks before releasing the coordinator lane on failure.
+async function walks(tasks) {
+  const results = await Promise.allSettled(tasks);
+  const failure = results.find(item => item.status === 'rejected');
+  if (failure) throw failure.reason;
+  return results.map(item => item.value);
+}
+
+async function pollVsol(device, { signal, timeoutMs = 5000 } = {}) {
   const oids = resolveOids(device);
   const snmpConfig = deviceSnmp(device);
   if (!snmpConfig.host) throw new Error('VSOL device has no management IP.');
   if (!oids.onuMacTable || !oids.onuRxPowerTable || !oids.onuTxPowerTable) {
     throw new Error('VSOL device is missing required ONU OID slots (onuMacTable, onuRxPowerTable, onuTxPowerTable).');
   }
-  const base = { ...snmpConfig, timeoutMs };
-  const [macRows, rxRows, txRows, statusRows] = await Promise.all([
+  const base = { ...snmpConfig, timeoutMs, signal };
+  let partial = false;
+  const [macRows, rxRows, txRows, statusRows] = await walks([
     walkSnmp({ ...base, oid: oids.onuMacTable }),
     walkSnmp({ ...base, oid: oids.onuRxPowerTable }),
     walkSnmp({ ...base, oid: oids.onuTxPowerTable }),
@@ -259,7 +268,7 @@ async function pollVsol(device, { timeoutMs = 5000 } = {}) {
   let learnedMacRows = [];
   if (oids.learnedMacTable && oids.learnedMacTypeTable && oids.learnedMacPortTable) {
     try {
-      const [macs, types, ports] = await Promise.all([
+      const [macs, types, ports] = await walks([
         walkSnmp({ ...base, oid: oids.learnedMacTable }),
         walkSnmp({ ...base, oid: oids.learnedMacTypeTable }),
         walkSnmp({ ...base, oid: oids.learnedMacPortTable })
@@ -273,6 +282,8 @@ async function pollVsol(device, { timeoutMs = 5000 } = {}) {
         macTablePortOid: oids.learnedMacPortTable
       });
     } catch (error) {
+      signal?.throwIfAborted();
+      partial = true;
       // Learned-MAC table is enrichment only; telemetry continues without it.
       console.warn('[OLT vsol] Learned MAC table unavailable; continuing without clientMacs:', error.message);
     }
@@ -290,16 +301,18 @@ async function pollVsol(device, { timeoutMs = 5000 } = {}) {
   });
   return {
     readings,
+    fullSnapshot: !partial && readings.length > 0 && readings.length === macRows.length &&
+      statusRows.length === readings.length && readings.every(r => r.status !== 'unknown'),
     ponPortsDetected: new Set(readings.map((r) => r.ponPort)).size,
     onuCount: readings.length
   };
 }
 
 /** Bounded probe: does the device answer SNMP and yield ONU rows? */
-async function testVsol(device, { timeoutMs = 8000 } = {}) {
+async function testVsol(device, { signal, timeoutMs = 8000 } = {}) {
   const checkedAt = new Date().toISOString();
   try {
-    const result = await pollVsol(device, { timeoutMs });
+    const result = await pollVsol(device, { timeoutMs, signal });
     return {
       supported: true,
       reachable: true,
@@ -313,6 +326,7 @@ async function testVsol(device, { timeoutMs = 8000 } = {}) {
       checkedAt
     };
   } catch (error) {
+    signal?.throwIfAborted();
     let message = String(error?.message || error);
     // A bare SNMP failure does not say why. The common cause on this
     // network is a TCP port-forward (the OLT web UI / Telnet, e.g. public
@@ -322,7 +336,7 @@ async function testVsol(device, { timeoutMs = 8000 } = {}) {
     // forward or use the local collector push instead of re-testing a
     // port that can never answer SNMP. Config errors (no IP, missing
     // OIDs) and auth errors are not probed.
-    if (!/no management IP|missing required ONU OID|auth|community|usm|priv/i.test(message)) {
+    if (!signal && !/no management IP|missing required ONU OID|auth|community|usm|priv/i.test(message)) {
       try {
         const snmpConfig = deviceSnmp(device);
         const tcpOpen = await probeTcp({ host: snmpConfig.host, port: snmpConfig.port, timeoutMs: 3000 });
@@ -350,8 +364,110 @@ async function testVsol(device, { timeoutMs = 8000 } = {}) {
   }
 }
 
+const IF_MIB_OIDS = {
+  ifDescr: '1.3.6.1.2.1.2.2.1.2',
+  ifInOctets: '1.3.6.1.2.1.2.2.1.10',
+  ifOutOctets: '1.3.6.1.2.1.2.2.1.16',
+  ifHCInOctets: '1.3.6.1.2.1.31.1.1.1.6',
+  ifHCOutOctets: '1.3.6.1.2.1.31.1.1.1.10'
+};
+const uplinkSamples = new Map();
+
+function decodeOctetCounter(value) {
+  if (value === null || value === undefined) return null;
+  if (Buffer.isBuffer(value)) {
+    if (!value.length || value.length > 8) return null;
+    let acc = 0n;
+    for (const byte of value) acc = (acc << 8n) + BigInt(byte);
+    return acc;
+  }
+  if (typeof value === 'bigint') return value >= 0n ? value : null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= 0 ? BigInt(n) : null;
+}
+
+function computeInterfaceRates(deviceKey, name, rxBytes, txBytes, now) {
+  const key = deviceKey + ':' + name;
+  const prev = uplinkSamples.get(key);
+  if (rxBytes === null || txBytes === null) {
+    return { name, status: 'Unavailable', rxBytes: null, txBytes: null, rxBps: null, txBps: null };
+  }
+  uplinkSamples.set(key, { rxBytes, txBytes, at: now });
+  if (!prev || now <= prev.at || rxBytes < prev.rxBytes || txBytes < prev.txBytes) {
+    return {
+      name,
+      status: 'awaiting_next_sample',
+      rxBytes: Number(rxBytes),
+      txBytes: Number(txBytes),
+      rxBps: null,
+      txBps: null
+    };
+  }
+  const elapsedSec = (now - prev.at) / 1000;
+  const rxBps = Math.round(Number(rxBytes - prev.rxBytes) * 8 / elapsedSec);
+  const txBps = Math.round(Number(txBytes - prev.txBytes) * 8 / elapsedSec);
+  return {
+    name,
+    status: 'live',
+    rxBytes: Number(rxBytes),
+    txBytes: Number(txBytes),
+    rxBps,
+    txBps,
+    elapsedSeconds: Math.round(elapsedSec * 10) / 10
+  };
+}
+
+/**
+ * Read-only SNMP IF-MIB uplink (GE0/*) and PON (EPON0/*) traffic counters.
+ * Returns { available: true, interfaces } or { available: false, status: 'Unavailable', interfaces: [] }.
+ */
+async function pollUplinkTraffic(device, { timeoutMs = 5000, signal, now = Date.now(), walkFn = walkSnmp } = {}) {
+  const snmpConfig = deviceSnmp(device);
+  if (!snmpConfig.host) {
+    return { available: false, status: 'Unavailable', interfaces: [], error: 'VSOL device has no management IP.' };
+  }
+  const base = { ...snmpConfig, timeoutMs, signal };
+  try {
+    const [descrRows, hcInRows, hcOutRows] = await walks([
+      walkFn({ ...base, oid: IF_MIB_OIDS.ifDescr }),
+      walkFn({ ...base, oid: IF_MIB_OIDS.ifHCInOctets }).catch(() => []),
+      walkFn({ ...base, oid: IF_MIB_OIDS.ifHCOutOctets }).catch(() => [])
+    ]);
+    let inRows = hcInRows;
+    let outRows = hcOutRows;
+    if (!inRows.length || !outRows.length) {
+      const [c32In, c32Out] = await walks([
+        walkFn({ ...base, oid: IF_MIB_OIDS.ifInOctets }).catch(() => []),
+        walkFn({ ...base, oid: IF_MIB_OIDS.ifOutOctets }).catch(() => [])
+      ]);
+      if (!inRows.length) inRows = c32In;
+      if (!outRows.length) outRows = c32Out;
+    }
+    const inByIdx = new Map(inRows.map((r) => [suffixOf(r.oid, IF_MIB_OIDS.ifHCInOctets) || suffixOf(r.oid, IF_MIB_OIDS.ifInOctets), decodeOctetCounter(r.value)]));
+    const outByIdx = new Map(outRows.map((r) => [suffixOf(r.oid, IF_MIB_OIDS.ifHCOutOctets) || suffixOf(r.oid, IF_MIB_OIDS.ifOutOctets), decodeOctetCounter(r.value)]));
+    const deviceKey = `${device.tenantId ?? device.tenant_id ?? 0}:${device.id ?? snmpConfig.host}`;
+    const interfaces = [];
+    for (const row of descrRows) {
+      const idx = suffixOf(row.oid, IF_MIB_OIDS.ifDescr);
+      const name = readableText(row.value);
+      if (!name || !/^(?:GE|EPON)\d+\/\d+$/i.test(name)) continue;
+      interfaces.push(computeInterfaceRates(deviceKey, name, inByIdx.get(idx) ?? null, outByIdx.get(idx) ?? null, now));
+    }
+    if (!interfaces.length || interfaces.every((i) => i.status === 'Unavailable')) {
+      return { available: false, status: 'Unavailable', interfaces: [] };
+    }
+    return { available: true, status: 'live', interfaces };
+  } catch (error) {
+    signal?.throwIfAborted();
+    return { available: false, status: 'Unavailable', interfaces: [], error: String(error?.message || error).slice(0, 200) };
+  }
+}
+
 module.exports = {
   VSOL_EPON_OIDS,
+  IF_MIB_OIDS,
+  decodeOctetCounter,
+  pollUplinkTraffic,
   valueText,
   readableText,
   normalizeMac,

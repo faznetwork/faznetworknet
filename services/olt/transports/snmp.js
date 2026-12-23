@@ -56,19 +56,23 @@ function walkSession(session, oid) {
  * Returns [{oid, value}]. Never hangs: the walk is raced against timeoutMs
  * and the session is always closed.
  */
-async function walkSnmp({ host, port = 161, community = 'public', version = 'v2c', v3 = {}, oid, timeoutMs = 5000, retries = 1 }) {
+async function walkSnmp({ host, port = 161, community = 'public', version = 'v2c', v3 = {}, oid, timeoutMs = 5000, retries = 1, signal }) {
+  signal?.throwIfAborted();
   if (!oid) throw new Error('SNMP OID is required.');
   const session = createSnmpSession({ host, port, community, version, v3, timeoutMs, retries });
   const timeout = Math.max(500, Math.min(Number(timeoutMs) || 5000, 60000));
-  let timer = null;
+  let timer, abort;
   try {
     return await Promise.race([
       walkSession(session, oid),
       new Promise((_, reject) => {
+        abort = () => reject(signal.reason);
+        signal?.addEventListener('abort', abort, { once:true });
         timer = setTimeout(() => reject(new Error('SNMP walk timed out after ' + timeout + 'ms for ' + oid)), timeout);
       })
     ]);
   } finally {
+    if (abort) signal?.removeEventListener('abort', abort);
     if (timer) clearTimeout(timer);
     try { session.close(); } catch (_) { /* session already closed */ }
   }

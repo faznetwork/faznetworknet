@@ -294,12 +294,21 @@ test("SNMP transport validates its inputs instead of hanging", async () => {
   );
 });
 
-test("sshCommand reports the missing ssh2 package instead of failing obscurely", async () => {
-  const result = await sshCommand({ host: "192.0.2.10", username: "admin", password: "secret", command: "show onu" });
-  assert.deepEqual(result, {
-    supported: false,
-    error: "SSH transport requires the ssh2 package (not installed)"
+test("sshCommand validates inputs and settles fast on an unreachable host", async () => {
+  assert.deepEqual(
+    await sshCommand({ host: "", username: "admin", password: "secret", command: "show onu" }),
+    { supported: false, error: "SSH host is required." }
+  );
+  const result = await sshCommand({
+    host: "127.0.0.1",
+    port: UNUSED_PORT,
+    username: "admin",
+    password: "secret",
+    command: "show onu",
+    timeoutMs: 500
   });
+  assert.equal(result.supported, true);
+  assert.ok(result.error, "unreachable SSH target must report an error");
 });
 
 test("pollVsol rejects fast on an unreachable host and validates its inputs", async () => {

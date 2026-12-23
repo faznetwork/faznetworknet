@@ -25,7 +25,7 @@ test('oltStatus includes per-PON-port summary counts for OLT Management cards', 
   const now = new Date();
   t.mock.method(db, 'query', async (sql) => {
     if (sql.includes("FROM network_devices") && sql.includes("device_type='olt'")) {
-      return { rows: [{ id: 11, name: 'V-SOL', vendor: 'VSOL', model: 'V1600D4', managementIp: '172.21.21.2', technology: 'epon', lastSeenAt: now }] };
+      return { rows: [{ id: 11, tenantId: 1, name: 'V-SOL', vendor: 'VSOL', model: 'V1600D4', managementIp: '172.21.21.2', technology: 'epon', lastSeenAt: now }] };
     }
     if (sql.includes('FROM olt_onu_inventory')) {
       return {
@@ -52,7 +52,7 @@ test('oltInventory enriches ONUs with bound customer, signalHealth, and splitter
   const now = new Date();
   t.mock.method(db, 'query', async (sql) => {
     if (sql.includes("FROM network_devices") && sql.includes("device_type='olt'")) {
-      return { rows: [{ id: 11, name: 'V-SOL', vendor: 'VSOL', model: 'V1600D4', managementIp: '172.21.21.2', technology: 'epon' }] };
+      return { rows: [{ id: 11, tenantId: 1, name: 'V-SOL', vendor: 'VSOL', model: 'V1600D4', managementIp: '172.21.21.2', technology: 'epon' }] };
     }
     if (sql.includes('FROM olt_onu_inventory WHERE olt_device_id=$1')) {
       return {

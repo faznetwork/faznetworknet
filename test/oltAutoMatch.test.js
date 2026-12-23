@@ -43,6 +43,7 @@ function installProxyStub(name, fn) {
 }
 
 const DEVICE_ROW = {
+  tenantId: 42,
   id: 3,
   routerId: 1,
   deviceType: "olt",

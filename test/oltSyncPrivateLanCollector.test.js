@@ -47,21 +47,21 @@ for (const host of ['172.21.21.2', '10.1.2.3', '192.168.1.5', '172.16.0.9', '172
   test('sync of private-LAN collector OLT ' + host + ' returns 200 without SNMP walk', async (t) => {
     const ctx = install(t, { host, inventory: INVENTORY });
     const res = mockRes();
-    await oltController.syncOlt({ params: { id: '7' } }, res);
+    await oltController.syncOlt({ tenantId:42, params: { id: '7' } }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.payload.success, true);
     assert.equal(res.payload.counts.onus, 3);
     assert.equal(ctx.walks(), 0);
     const lastTest = ctx.calls.find((c) => c.sql.includes('UPDATE network_devices SET last_test_at'));
-    assert.ok(lastTest, 'stale error must be cleared');
-    assert.equal(lastTest.params[1], 'ok');
+    assert.equal(lastTest, undefined, 'cached rows cannot pass a live test');
+    assert.equal(res.payload.cached, true);
   });
 }
 
 test('sync of private-LAN OLT with no telemetry returns 409, not an SNMP 503', async (t) => {
   const ctx = install(t, { inventory: [] });
   const res = mockRes();
-  await oltController.syncOlt({ params: { id: '7' } }, res);
+  await oltController.syncOlt({ tenantId:42, params: { id: '7' } }, res);
   assert.equal(res.statusCode, 409);
   assert.equal(ctx.walks(), 0);
 });
@@ -69,7 +69,7 @@ test('sync of private-LAN OLT with no telemetry returns 409, not an SNMP 503', a
 test('sync of a public OLT still uses the SNMP poll', async (t) => {
   const ctx = install(t, { host: '8.8.8.8', inventory: [] });
   const res = mockRes();
-  await oltController.syncOlt({ params: { id: '7' } }, res);
+  await oltController.syncOlt({ tenantId:42, params: { id: '7' } }, res);
   assert.equal(res.statusCode, 503);
   assert.equal(ctx.walks(), 1);
 });

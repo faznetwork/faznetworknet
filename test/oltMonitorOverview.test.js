@@ -203,7 +203,7 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
   assert.ok(adminApp.includes("'/admin/olt/dashboard': { view: 'olt', mode: 'dashboard' }"));
   assert.ok(adminApp.includes("'/admin/devices/olts': { view: 'olt-devices' }"));
   assert.ok(adminApp.includes("onOpenDetail:openOltDetail"));
-  assert.ok(adminApp.includes("void oltHubLoad(device.id,'system')"));
+  assert.ok(adminApp.includes("onOpenSystemInfo:oltOpenSystemInfoModal"));
   assert.ok(adminApp.includes('Device &amp; Access Specs'));
   assert.ok(adminApp.includes('data-olt-tabs='));
   assert.ok(adminApp.includes('oltSpecModel-'));

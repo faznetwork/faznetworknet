@@ -1,4 +1,7 @@
 'use strict';
+const coordinator = require('../services/olt/coordinator');
+const endpointPolicy = require('../services/olt/endpointPolicy');
+const observation = require('../services/olt/observation');
 
 /**
  * OLT management API.
@@ -15,6 +18,8 @@ const appSettings = require('../services/appSettings');
 const { decryptEmailSecret } = require('../services/emailService');
 const oltService = require('../services/olt');
 const vsolWebui = require('../services/olt/vsolWebui');
+const vsolCli = require('../services/olt/vsolCli');
+const { statusValue: vsolStatusValue, pollUplinkTraffic } = require('../services/olt/vsol');
 const mikrotikService = require('../services/mikrotikService');
 const deviceCredentials = require('../services/deviceCredentials');
 const { parseOpticalRows } = require('../lib/network/opticalRows');
@@ -24,10 +29,10 @@ const tenantContext = require('../services/tenantContext');
 // VSOL EPON status mapping (MIB 1.3.6.1.4.1.37950.1.1.5.12.1.12.1.5):
 // statusRaw "1" = online, "2" = offline, "3" = los. The RouterOS collector
 // sends status "unknown" and the real SNMP status in raw.statusRaw.
-const { statusValue: vsolStatusValue } = require('../services/olt/vsol');
 const { logAuditAction, getAdminId, getIpAddress } = require('../utils/auditLogger');
 
 const DEVICE_COLUMNS = `
+  connection_mode AS "connectionMode", protocol,
   id, tenant_id AS "tenantId", router_id AS "routerId", device_type AS "deviceType", name, vendor, model,
   host(management_ip) AS "managementIp",
   management_port AS "managementPort",
@@ -61,9 +66,7 @@ const CUSTOMER_MATCH_COLUMNS = `
 
 const ALLOWED_STATUSES = new Set(['online', 'offline', 'los', 'power_off', 'unknown']);
 
-// A private LAN address (RFC 1918) is unreachable from Render, so probing
-// it always fails with a timeout. The OLT's real health signal is the
-// RouterOS collector push, not a probe.
+// Legacy records without a connection mode used private addresses for collectors.
 function isPrivateIp(host) {
   const ip = String(host || '').trim();
   const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -128,8 +131,9 @@ function normalizeIncomingReading(reading) {
   } catch (_) {
     rxPowerDbm = validPower(reading.rxPowerDbm ?? reading.rx_power_dbm);
   }
-  const observedRaw = reading.observedAt || reading.observed_at;
-  const observedAt = observedRaw ? new Date(observedRaw) : new Date();
+  const observedRaw = reading.observedAt ?? reading.observed_at;
+  const observedAt = observedRaw != null ? new Date(observedRaw) : new Date();
+  if (!Number.isFinite(observedAt.getTime()) || observedAt.getTime() > Date.now()) return null;
   // The RouterOS collector sends status "unknown" and the real SNMP status
   // in raw.statusRaw (VSOL EPON: "1" = online, "2" = offline, "3" = los).
   // Map it so online ONUs are saved as online and counted, instead of
@@ -150,7 +154,7 @@ function normalizeIncomingReading(reading) {
     txPowerDbm: validPower(reading.txPowerDbm ?? reading.tx_power_dbm),
     learnedMacs: normalizeLearnedMacs(reading),
     pppoeUsername: String(reading.pppoeUsername || reading.pppoe_username || '').trim() || null,
-    observedAt: Number.isFinite(observedAt.getTime()) ? observedAt : new Date()
+    observedAt
   };
 }
 
@@ -160,7 +164,9 @@ async function loadOltDevice(id, tenantId) {
     `SELECT ${DEVICE_COLUMNS} FROM network_devices WHERE id=$1 AND device_type='olt'${hasTenant ? ' AND tenant_id=$2' : ''} LIMIT 1`,
     hasTenant ? [id, hasTenant] : [id]
   );
-  return result.rows[0] || null;
+  const row = result.rows[0];
+  if (hasTenant && Number(row?.tenantId) !== Number(hasTenant)) return null;
+  return row || null;
 }
 
 async function resolveOltDevice(oltId) {
@@ -304,7 +310,7 @@ async function upsertReadings(deviceId, readings, opts = {}) {
       continue;
     }
     try {
-      await db.query(
+      const saved = await db.query(
         `INSERT INTO olt_onu_inventory
            (olt_device_id, onu_id, pon_port, onu_mac, onu_serial, status,
             rx_power_dbm, tx_power_dbm, learned_macs, observed_at,
@@ -335,14 +341,16 @@ async function upsertReadings(deviceId, readings, opts = {}) {
                                           WHEN olt_onu_inventory.learned_macs_observed_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
                                           THEN olt_onu_inventory.learned_macs_observed_at ELSE NULL END,
             observed_at=EXCLUDED.observed_at,
-            received_at=NOW()`,
+            received_at=NOW()
+        WHERE olt_onu_inventory.observed_at IS NULL OR EXCLUDED.observed_at >= olt_onu_inventory.observed_at`,
         [
           deviceId, row.onuId, row.ponPort, row.onuMac, row.onuSerial, row.status,
           row.rxPowerDbm, row.txPowerDbm, JSON.stringify(row.learnedMacs), row.observedAt,
           authoritativeLearned
         ]
       );
-      processed += 1;
+      if (saved.rowCount === 0) skipped += 1;
+      else processed += 1;
     } catch (error) {
       // Never throw on a bad reading — skip it and keep ingesting the rest.
       console.warn('[OLT] Skipping unreadable ONU row', row.onuId, ':', error.message);
@@ -350,18 +358,6 @@ async function upsertReadings(deviceId, readings, opts = {}) {
     }
   }
   return { processed, skipped };
-}
-
-// A push/poll carrying at least this many distinct ONUs (and not flagged
-// fullSnapshot:false) is treated as the OLT's complete inventory, so rows for
-// ONUs absent from it are ghosts and are pruned. Smaller pushes only prune
-// rows that duplicate a pushed ONU's MAC under a different onu_id.
-const MIN_FULL_SNAPSHOT_ONUS = 5;
-
-function isFullSnapshot(flag, onuCount) {
-  if (flag === true || flag === 'true' || flag === 1) return onuCount > 0;
-  if (flag === false || flag === 'false' || flag === 0) return false;
-  return onuCount >= MIN_FULL_SNAPSHOT_ONUS;
 }
 
 /**
@@ -458,12 +454,8 @@ async function refreshFromWebui(device, { timeoutMs = 8000 } = {}) {
   if (!target) return { attempted: false, ok: false };
   try {
     const pollDevice = deviceForPoll(device);
-    const result = await withTimeout(
-      vsolWebui.fetchWebuiTelemetry(pollDevice, { timeoutMs, tenantWebuiUrl }),
-      30000,
-      'OLT Web UI read timed out after 30000ms.'
-    );
-    if (result.__timeout) throw new Error(result.error);
+    const result = await transport(device, 'webui:telemetry', 30000, signal =>
+      vsolWebui.fetchWebuiTelemetry(pollDevice, { timeoutMs, tenantWebuiUrl, signal }), tenantWebuiUrl);
     const normalized = result.readings.map(normalizeIncomingReading).filter(Boolean);
     const { processed } = await upsertReadings(device.id, result.readings, { authoritativeLearned: result.macPages > 0 });
     // Web UI OPM lists only ONUs that are optically up, so it is never a full
@@ -548,6 +540,7 @@ async function rederiveCustomerCache(device, onus, readingsByOnuId) {
        FROM network_devices d
        WHERE c.id=$1 AND c.tenant_id=$8 AND d.id=$7 AND d.tenant_id=c.tenant_id
          AND (c.onu_rx_power_source_device_id IS NULL OR c.onu_rx_power_source_device_id=d.id)
+         AND (c.onu_rx_power_observed_at IS NULL OR c.onu_rx_power_observed_at <= $6::timestamptz)
          AND (d.router_id IS NULL OR c.router_id IS NULL OR c.router_id=d.router_id::text)`,
       [
         entry.customer.id,
@@ -555,7 +548,7 @@ async function rederiveCustomerCache(device, onus, readingsByOnuId) {
         entry.onuSerial || reading.onuSerial || null,
         entry.ponPort,
         rx,
-        reading.observedAt ? new Date(reading.observedAt) : new Date(),
+        reading.observedAt ? new Date(reading.observedAt) : null,
         deviceId, device.tenantId
       ]
     );
@@ -581,16 +574,33 @@ async function updateLastTest(deviceId, status, message) {
   }
 }
 
-function withTimeout(promise, ms, timeoutError) {
-  let timer = null;
-  return Promise.race([
-    Promise.resolve(promise),
-    new Promise((resolve) => {
-      timer = setTimeout(() => resolve({ __timeout: true, error: timeoutError }), ms);
-    })
-  ]).finally(() => {
-    if (timer) clearTimeout(timer);
+function collectorOnly(device) {
+  return device.connectionMode ? device.connectionMode !== 'direct' : isPrivateIp(device.managementIp);
+}
+
+async function transport(device, readKey, timeoutMs, perform, tenantWebuiUrl = '') {
+  return coordinator.run(device, { readKey, timeoutMs }, async signal => {
+    await endpointPolicy.verify(device, db, device, tenantWebuiUrl);
+    signal.throwIfAborted();
+    return perform(signal);
   });
+}
+
+async function pollSnmp(device, timeoutMs) {
+  return transport(device, 'snmp', timeoutMs + 500, signal =>
+    oltService.pollDevice(deviceForPoll(device), { timeoutMs, signal }));
+}
+
+async function evaluateSnapshot(device, full, rows, count, skipped) {
+  if (!full || skipped || !rows.length) return;
+  const inventory = await loadLatestInventory(device.id);
+  if (!inventory.length || !observation.complete(full, rows, count, inventory)) return;
+  const samples = new Map(rows.map(row => [row.onuId, row]));
+  if (inventory.length !== samples.size || inventory.some(row => {
+    const sample = samples.get(row.onuId);
+    return row.status !== sample.status || new Date(row.observedAt).getTime() !== sample.observedAt.getTime();
+  })) return;
+  await require('../services/oltOutageService').evaluateOltOutages(device.id);
 }
 
 async function checkCollectorToken(req, res) {
@@ -798,35 +808,29 @@ async function syncTelemetry(req, res) {
       && Number(device.tenantId) !== requestTenantId) {
       return sendError(res, 404, 'OLT device not found.');
     }
+    const authoritative = [true, 'true', 1].includes(body.fullSnapshot);
+    const previous = authoritative ? await loadLatestInventory(device.id) : [];
     const { processed, skipped } = await upsertReadings(device.id, readings);
     const normalized = readings.map(normalizeIncomingReading).filter(Boolean);
     // Stale/duplicate ONU cleanup + customer Bind migration before correlating,
     // so ghost rows (e.g. EPON0/29:28 beside EPON0/1:29) never persist.
-    const snapshotSize = new Set(normalized.map((r) => r.onuId)).size;
-    const pruned = await pruneStaleInventory(device.id, normalized, { full: isFullSnapshot(body.fullSnapshot, snapshotSize) });
+    const full = authoritative && !skipped && observation.complete(true, normalized, readings.length, previous);
+    const pruned = await pruneStaleInventory(device.id, normalized, { full });
     let inventoryRows = [];
     try { inventoryRows = await loadLatestInventory(device.id); } catch (_) { inventoryRows = []; }
     const correlated = overlayInventory(normalized, inventoryRows);
     const readingsByOnuId = new Map(correlated.map((r) => [r.onuId, r]));
     const cache = await rederiveCustomerCache(device, correlated, readingsByOnuId);
-    // A successful collector push proves the device is reachable through
-    // the RouterOS collector. Record it on the device row so the OLT card
-    // shows a real "Inventory last seen" and the stale "Last test: failed —
-    // OLT probe timed out" is replaced by a live status. A device-row
-    // failure must never fail the telemetry push itself.
-    try {
-      await db.query('UPDATE network_devices SET last_seen_at=NOW() WHERE id=$1', [device.id]);
-    } catch (error) {
-      console.warn('[OLT] Could not record collector push last-seen:', error.message);
+    const latest = normalized.reduce((max,row) => Math.max(max, row.observedAt.getTime()), 0);
+    if (processed && !skipped && observation.state(latest).connected) {
+      await db.query('UPDATE network_devices SET last_seen_at=GREATEST(last_seen_at,$2) WHERE id=$1', [device.id, new Date(latest)]);
+      await updateLastTest(device.id, 'ok', 'Connected via RouterOS collector push');
     }
-    await updateLastTest(device.id, 'ok', 'Connected via RouterOS collector push');
     // Fill the RX dBm / learned MACs the SNMP walk cannot see from the OLT
     // Web UI (rate-limited, non-overlapping, never blocks the push).
     const webuiScheduled = scheduleBackgroundWebuiRefresh(device, { tenantWebuiUrl: await resolveTenantWebuiUrl() });
-    // Evaluate PON / Splitter bulk outage thresholds non-blocking.
-    require('../services/oltOutageService').evaluateOltOutages(device.id).catch((err) => {
-      console.warn('[OLT Outage] Evaluation warning (sync-telemetry):', err?.message || err);
-    });
+    await evaluateSnapshot(device, full, normalized, readings.length, skipped)
+      .catch(() => console.warn('[OLT] Snapshot evaluation unavailable.'));
     return res.json({
       success: true,
       processed,
@@ -847,16 +851,12 @@ async function testOlt(req, res) {
   try {
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
-    const device = await loadOltDevice(id);
+    const device = await loadOltDevice(id, requireOltTenantId(req));
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const checkedAt = new Date().toISOString();
 
-    // Private LAN IP (e.g. 172.21.21.2): Render cannot reach it, so probing
-    // would always fail with "OLT probe timed out after 8000ms." and leave
-    // a stale red error on the card. Report whether the RouterOS collector
-    // push is delivering telemetry instead. A reading is stale after 30
-    // minutes (same threshold as the telemetry health bands).
-    if (isPrivateIp(device.managementIp)) {
+    // Explicit direct mode includes authorized VPN destinations.
+    if (collectorOnly(device)) {
       const rows = await loadLatestInventory(device.id);
       const ponPorts = new Set(rows.map((r) => r.ponPort).filter(Boolean)).size;
       const lastSeenMs = rows.reduce((latest, r) => {
@@ -866,7 +866,7 @@ async function testOlt(req, res) {
       const deviceSeenMs = device.lastSeenAt ? new Date(device.lastSeenAt).getTime() : 0;
       const seenMs = Math.max(lastSeenMs, Number.isFinite(deviceSeenMs) ? deviceSeenMs : 0);
       const lastSeenAt = seenMs ? new Date(seenMs).toISOString() : null;
-      const recent = Boolean(seenMs) && (Date.now() - seenMs <= 30 * 60 * 1000);
+      const recent = observation.state(seenMs).connected;
       if (recent) {
         await updateLastTest(device.id, 'ok', 'Receiving live RouterOS collector telemetry');
         return res.json({
@@ -911,14 +911,10 @@ async function testOlt(req, res) {
       await updateLastTest(device.id, 'failed', error.message);
       return sendError(res, 503, 'Could not decrypt a stored device credential: ' + error.message);
     }
-    const probe = await withTimeout(
-      oltService.testDevice(pollDevice, { timeoutMs: 8000 }),
-      8500,
-      'OLT probe timed out after 8000ms.'
-    );
-    const timedOut = Boolean(probe.__timeout);
-    const reachable = !timedOut && Boolean(probe.reachable);
-    const probeError = timedOut ? probe.error : (probe.error || null);
+    const probe = await transport(device, 'snmp:test', 8500, signal =>
+      oltService.testDevice(pollDevice, { timeoutMs:8000, signal }));
+    const reachable = Boolean(probe.reachable);
+    const probeError = probe.error || null;
     await updateLastTest(device.id, reachable ? 'ok' : (probe.supported === false ? 'needs_verification' : 'failed'), probeError || (reachable ? 'SNMP probe succeeded.' : 'SNMP probe failed.'));
     return res.json({
       success: reachable,
@@ -943,73 +939,46 @@ async function syncOlt(req, res) {
   try {
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
-    const device = await loadOltDevice(id);
+    const device = await loadOltDevice(id, requireOltTenantId(req));
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const checkedAt = new Date().toISOString();
 
-    // Private LAN OLT (e.g. 172.21.21.2:161): Render cannot reach it, so a
-    // direct SNMP walk always times out. If a forwarded Web UI URL is
-    // configured (oid_overrides.webuiUrl / the tenant olt_webui_url setting), pull live OPM Diag
-    // RX/TX dBm and the downstream learned-MAC table first; then prune stale
-    // duplicate rows, re-correlate saved readings, and clear stale errors.
-    if (isPrivateIp(device.managementIp)) {
+    if (collectorOnly(device)) {
       const webui = await refreshFromWebui(device);
       const rows = await loadLatestInventory(device.id);
-      const deviceSeenMs = device.lastSeenAt ? new Date(device.lastSeenAt).getTime() : 0;
-      if (!rows.length && !deviceSeenMs && !webui.ok) {
-        return sendError(res, 409, 'No RouterOS collector telemetry received yet for this private-LAN OLT; direct SNMP sync from the cloud is not possible.');
+      if (!rows.length && !device.lastSeenAt && !webui.ok) {
+        return sendError(res, 409, 'No collector telemetry received yet.');
       }
-      const onus = rows.map(inventoryRowToOnu);
-      const pruned = onus.length ? await pruneStaleInventory(device.id, onus, { full: false }) : { migrated: 0, removed: 0 };
-      const readingsByOnuId = new Map(onus.map((o) => [o.onuId, o]));
-      const cache = await rederiveCustomerCache(device, onus, readingsByOnuId);
-      const syncMsg = webui.ok
-        ? 'Synced from RouterOS collector + OLT Web UI (' + webui.withRx + ' RX readings, ' + webui.learnedMacs + ' learned MACs)'
-        : 'Synced from saved RouterOS collector telemetry';
-      await updateLastTest(device.id, 'ok', syncMsg);
-      require('../services/oltOutageService').evaluateOltOutages(device.id).catch((err) => {
-        console.warn('[OLT Outage] Evaluation warning (sync private-LAN):', err?.message || err);
-      });
+      const latest = rows.reduce((max,r) => Math.max(max, Date.parse(r.observedAt) || 0), 0);
+      const matched = webui.ok ? (await correlateInventory(device)).cache.matched : 0;
       return res.json({
-        success: true,
-        collectorPush: true,
-        webui,
-        pruned,
-        processed: onus.length,
-        matched: cache.matched,
-        counts: { onus: onus.length, matched: cache.matched, unmatched: cache.unmatched },
-        checkedAt
+        success:true, collectorPush:true, cached:!webui.ok, webui, checkedAt,
+        ...observation.state(latest, webui.ok ? 'webui' : 'inventory', webui.attempted && !webui.ok),
+        processed:webui.processed || 0, matched, counts:{ onus:rows.length, matched }
       });
     }
 
-    let pollDevice;
-    try {
-      pollDevice = deviceForPoll(device);
-    } catch (error) {
-      return sendError(res, 503, 'Could not decrypt a stored device credential: ' + error.message);
+    const poll = await pollSnmp(device, 15000);
+    if (poll.supported === false || !poll.readings?.length) {
+      return sendError(res, 503, poll.message || 'No live OLT readings available.');
     }
-    const poll = await withTimeout(
-      oltService.pollDevice(pollDevice, { timeoutMs: 15000 }),
-      15500,
-      'OLT poll timed out after 15000ms.'
-    );
-    if (poll.__timeout) return sendError(res, 503, poll.error);
-    if (poll.supported === false) return sendError(res, 503, poll.message || 'OLT vendor is not verified for polling.');
-    const { processed } = await upsertReadings(device.id, poll.readings || []);
+    const previous = await loadLatestInventory(device.id);
+    const { processed, skipped } = await upsertReadings(device.id, poll.readings);
     const normalized = (poll.readings || []).map(normalizeIncomingReading).filter(Boolean);
-    const snapshotSize = new Set(normalized.map((r) => r.onuId)).size;
-    const pruned = await pruneStaleInventory(device.id, normalized, { full: isFullSnapshot(undefined, snapshotSize) });
+    const full = !skipped && observation.complete(poll.fullSnapshot === true, normalized, poll.readings.length, previous);
+    const pruned = await pruneStaleInventory(device.id, normalized, { full });
     const webui = await refreshFromWebui(device);
-    let inventoryRows = [];
-    try { inventoryRows = await loadLatestInventory(device.id); } catch (_) { inventoryRows = []; }
-    const correlated = inventoryRows.length ? inventoryRows.map(inventoryRowToOnu) : normalized;
-    const readingsByOnuId = new Map(correlated.map((r) => [r.onuId, r]));
+    const correlated = overlayInventory(normalized, await loadLatestInventory(device.id));
+    const readingsByOnuId = new Map(correlated.map(o => [o.onuId, o]));
     const cache = await rederiveCustomerCache(device, correlated, readingsByOnuId);
-    require('../services/oltOutageService').evaluateOltOutages(device.id).catch((err) => {
-      console.warn('[OLT Outage] Evaluation warning (sync direct):', err?.message || err);
-    });
+    const degraded = !full || (webui.attempted && !webui.ok) || !!webui.notes?.length;
+    if (!degraded) await evaluateSnapshot(device, full, normalized, poll.readings.length, skipped);
+    const latest = normalized.reduce((max,r) => Math.max(max,r.observedAt.getTime()), 0);
+    const health = observation.state(latest, 'snmp', degraded);
+    await updateLastTest(device.id, health.connected ? 'ok' : 'degraded', 'Direct OLT observation: ' + health.connection_state);
     return res.json({
       success: true,
+      ...health,
       processed,
       pruned,
       webui,
@@ -1221,27 +1190,22 @@ async function customerTelemetry(req, res) {
 
     const refreshKey = tenantId + ':' + customer.sourceDeviceId;
     const mayRefresh = ['admin','tenant_admin','super_admin'].includes(req.auth?.role);
-    if (String(req.query?.refresh || '') === '1' && customer.sourceDeviceId && mayRefresh && !customerTelemetryRefreshes.has(refreshKey)) {
+    if (req.method === 'POST' && customer.sourceDeviceId && mayRefresh && !customerTelemetryRefreshes.has(refreshKey)) {
       // Per tenant/device cooldown and in-flight guard, including failed polls.
       customerTelemetryRefreshes.set(refreshKey, true);
       try {
         const device = await loadOltDevice(customer.sourceDeviceId, tenantId);
         if (device && Number(device.tenantId) === tenantId) {
           let refreshed = false;
-          if (isPrivateIp(device.managementIp)) {
+          if (collectorOnly(device)) {
             const webui = await refreshFromWebui(device, { timeoutMs: 5000 });
             if (webui.ok) {
               await correlateInventory(device);
               refreshed = true;
             }
           } else {
-            const pollDevice = deviceForPoll(device);
-            const poll = await withTimeout(
-              oltService.pollDevice(pollDevice, { timeoutMs: 5000 }),
-              5500,
-              'OLT refresh poll timed out after 5000ms.'
-            );
-            if (!poll.__timeout && poll.supported !== false && Array.isArray(poll.readings)) {
+            const poll = await pollSnmp(device, 5000);
+            if (poll.supported !== false && Array.isArray(poll.readings)) {
               await upsertReadings(device.id, poll.readings);
               const normalized = poll.readings.map(normalizeIncomingReading).filter(Boolean);
               const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
@@ -1398,6 +1362,8 @@ async function oltStatus(req, res) {
         model: device.model,
         managementIp: device.managementIp,
         technology: device.technology,
+        capabilities:oltService.capabilities(device),
+        ...observation.state(lastObservedAt, 'inventory', ['failed','degraded'].includes(device.lastTestStatus)),
         lastTestStatus: device.lastTestStatus,
         lastTestAt: device.lastTestAt,
         lastTestMessage: device.lastTestMessage,
@@ -1501,7 +1467,8 @@ async function oltInventory(req, res) {
         vendor: device.vendor,
         model: device.model,
         managementIp: device.managementIp,
-        technology: device.technology
+        technology: device.technology,
+        capabilities:oltService.capabilities(device)
       },
       onus,
       counts: {
@@ -1574,7 +1541,7 @@ async function resolveOutage(req, res) {
 async function loadHubDevice(req, res) {
   const id = parseId(req.params.id);
   if (!id) { sendError(res, 400, 'Invalid OLT device ID.'); return null; }
-  const device = await loadOltDevice(id);
+  const device = await loadOltDevice(id, requireOltTenantId(req));
   if (!device) { sendError(res, 404, 'OLT device not found.'); return null; }
   const tenantId = tenantContext.getCurrentTenantId();
   if (device.tenantId != null && Number(device.tenantId) !== Number(tenantId) && !tenantContext.isRootTenant()) {
@@ -1584,16 +1551,10 @@ async function loadHubDevice(req, res) {
   return device;
 }
 
-async function hubCall(device, fn) {
+async function hubCall(device, fn, readKey) {
   const tenantWebuiUrl = await resolveTenantWebuiUrl();
-  const pollDevice = deviceForPoll(device);
-  const result = await withTimeout(
-    fn(pollDevice, { timeoutMs: 12000, tenantWebuiUrl }),
-    15000,
-    'OLT Web UI request timed out after 15000ms.'
-  );
-  if (result && result.__timeout) throw new Error(result.error);
-  return result;
+  return transport(device, readKey, 15000, signal =>
+    fn(deviceForPoll(device), { timeoutMs:12000, tenantWebuiUrl, signal }), tenantWebuiUrl);
 }
 
 function hubRead(handler, key) {
@@ -1601,7 +1562,7 @@ function hubRead(handler, key) {
     try {
       const device = await loadHubDevice(req, res);
       if (!device) return;
-      const data = await hubCall(device, handler);
+      const data = await hubCall(device, handler, key);
       return res.json({ success: true, [key]: data });
     } catch (error) {
       console.error('[OLT hub read]', error?.message || error);
@@ -1620,8 +1581,8 @@ async function oltOnuDetail(req, res) {
     if (!device) return;
     const onuId = String(req.query.onuId || req.params.onuId || '').trim();
     if (!vsolWebui.onuParts(onuId)) return sendError(res, 400, 'Invalid ONU ID (expected EPON0/<pon>:<index>).');
-    const detail = await hubCall(device, (d, o) => vsolWebui.getOnuDetails(d, onuId, o));
-    return res.json({ success: true, onu: detail });
+    const detail = await hubCall(device, (d, o) => vsolWebui.getOnuDetails(d, onuId, o), 'onu:'+onuId);
+    return res.json({ success: true, capabilities:oltService.capabilities(device), onu: detail });
   } catch (error) {
     console.error('[OLT hub onu detail]', error?.message || error);
     return sendError(res, 503, String(error?.message || error).slice(0, 240));
@@ -1634,6 +1595,20 @@ function hubWrite({ action, confirmWord, run, validate, checkCustomer, auditDeta
       const device = await loadHubDevice(req, res);
       if (!device) return;
       const body = req.body || {};
+      const caps = oltService.capabilities(device);
+      if (action === 'OLT_ONU_REBOOT') {
+        if (body.mode === 'scheduled') {
+          if (!caps.scheduled_reboot) return sendError(res, 501, 'Scheduled ONU reboot is unavailable.');
+        } else if (!caps.instant_reboot) {
+          return sendError(res, 501, 'Instant ONU reboot is unavailable.');
+        }
+      } else if (action === 'OLT_ONU_SET_ENABLED') {
+        return sendError(res, 501, 'Requested ONU operation is unavailable.');
+      } else if (action === 'OLT_ONU_RESET' && !caps.reset_onu) {
+        return sendError(res, 501, 'ONU reset is unavailable.');
+      } else if (action === 'OLT_ONU_DEREGISTER' && !caps.deregister_onu) {
+        return sendError(res, 501, 'ONU deregister is unavailable.');
+      }
       if (confirmWord && String(body.confirm || '').trim() !== confirmWord) {
         return sendError(res, 400, 'Type ' + confirmWord + ' to confirm this action.');
       }
@@ -1674,17 +1649,52 @@ function hubWrite({ action, confirmWord, run, validate, checkCustomer, auditDeta
 
 const oltRebootOnu = hubWrite({
   action: 'OLT_ONU_REBOOT',
-  run: Object.assign((d, o, body, onuId) => vsolWebui.rebootOnu(d, onuId, o), { needsOnu: true })
+  run: Object.assign((d, o, body, onuId) => (
+    body.mode === 'scheduled'
+      ? vsolWebui.rebootOnu(d, onuId, o)
+      : vsolCli.instantRebootOnu(d, onuId, o)
+  ), { needsOnu: true }),
+  auditDetails: (body) => ({ mode: body.mode === 'scheduled' ? 'scheduled' : 'instant' })
 });
 const oltSetOnuEnabled = hubWrite({
   action: 'OLT_ONU_SET_ENABLED',
   run: Object.assign((d, o, body, onuId) => vsolWebui.setOnuEnabled(d, onuId, body.onuMac, body.enable !== false, o), { needsOnu: true })
 });
+const oltResetOnu = hubWrite({
+  action: 'OLT_ONU_RESET',
+  confirmWord: 'RESET',
+  run: Object.assign((d, o, _body, onuId) => vsolCli.resetOnu(d, onuId, o), { needsOnu: true })
+});
 const oltDeregisterOnu = hubWrite({
   action: 'OLT_ONU_DEREGISTER',
   confirmWord: 'RESET',
-  run: Object.assign((d, o, body, onuId) => vsolWebui.deregisterOnu(d, onuId, body.onuMac, o), { needsOnu: true })
+  run: Object.assign((d, o, _body, onuId) => vsolCli.deregisterOnu(d, onuId, o), { needsOnu: true })
 });
+
+async function oltUplinkTraffic(req, res) {
+  try {
+    const device = await loadHubDevice(req, res);
+    if (!device) return;
+    const caps = oltService.capabilities(device);
+    const checkedAt = new Date().toISOString();
+    if (!caps.live_uplink_traffic) {
+      return res.json({ success: true, available: false, status: 'Unavailable', interfaces: [], capabilities: caps, checkedAt });
+    }
+    const result = await transport(device, 'snmp:uplink', 8000, (signal) =>
+      pollUplinkTraffic(deviceForPoll(device), { timeoutMs: 5000, signal }));
+    return res.json({ success: true, capabilities: caps, checkedAt, ...result });
+  } catch (error) {
+    console.error('[OLT uplink traffic]', error?.message || error);
+    return res.json({
+      success: true,
+      available: false,
+      status: 'Unavailable',
+      interfaces: [],
+      error: String(error?.message || error).slice(0, 200),
+      checkedAt: new Date().toISOString()
+    });
+  }
+}
 const oltSetupOnuPppoe = hubWrite({
   action: 'OLT_ONU_SETUP_PPPOE',
   async checkCustomer(device, body, tenantId) {
@@ -1798,7 +1808,7 @@ async function oltOverview(req, res) {
     const tenantId = requireOltTenantId(req);
     const [oltsRes, invRes, pppoeRes] = await Promise.all([
       db.query(
-        `SELECT d.id, d.tenant_id, d.name, d.vendor, d.model,
+        `SELECT d.id, d.tenant_id, d.name, d.vendor, d.model, d.technology,
                 host(d.management_ip) AS management_ip, d.management_port,
                 d.last_seen_at, d.last_test_at, d.last_test_status, r.id AS router_id, r.router_name, dp.id AS pop_id, dp.name AS pop_name, z.id AS zone_id, z.name AS zone_name
            FROM network_devices d
@@ -1854,7 +1864,6 @@ async function oltOverview(req, res) {
       }
     }
 
-    const nowMs = Date.now();
     const devices = (oltsRes.rows || []).map((dev) => {
       const oltId = Number(dev.id);
       const st = statsByOlt.get(oltId) || {
@@ -1862,11 +1871,8 @@ async function oltOverview(req, res) {
         last_fetched_at: null,
         buckets: { best_rx: 0, good_rx: 0, low_rx: 0, offline: 0, high_rx: 0, unknown: 0 }
       };
-      const lastFetchedAt = st.last_fetched_at || (dev.last_seen_at ? new Date(dev.last_seen_at).toISOString() : null) || (dev.last_test_at ? new Date(dev.last_test_at).toISOString() : null);
-      const testStatus = String(dev.last_test_status || '').toLowerCase();
-      const onlineOnus = st.buckets.best_rx + st.buckets.good_rx + st.buckets.low_rx + st.buckets.high_rx;
-      const recentSeen = dev.last_seen_at ? (nowMs - new Date(dev.last_seen_at).getTime() < 15 * 60 * 1000) : false;
-      const connected = testStatus === 'ok' || testStatus === 'success' || testStatus === 'connected' || recentSeen || onlineOnus > 0;
+      const health = observation.state(st.last_fetched_at, 'inventory',
+        ['failed','degraded'].includes(dev.last_test_status));
       return {
         id: oltId,
         name: dev.name,
@@ -1874,8 +1880,9 @@ async function oltOverview(req, res) {
         model: dev.model || null,
         ip_address: dev.management_ip || null,
         management_port: dev.management_port || null,
-        connected,
-        last_fetched_at: lastFetchedAt,
+        ...health,
+        capabilities:oltService.capabilities(dev),
+        last_fetched_at: health.last_live_observation_at,
         router_id: dev.router_id ?? null,
         router_name: dev.router_name || null,
         pop_id: dev.pop_id ?? null,
@@ -2000,7 +2007,9 @@ module.exports = {
   oltOnuDetail,
   oltRebootOnu,
   oltSetOnuEnabled,
+  oltResetOnu,
   oltDeregisterOnu,
+  oltUplinkTraffic,
   oltSetupOnuPppoe,
   oltVlans,
   oltOnuVlan,

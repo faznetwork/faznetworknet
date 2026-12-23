@@ -1,3 +1,4 @@
+const oltPolicy = require('../services/olt/endpointPolicy');
 const db = require("../db");
 const tenantContext = require("../services/tenantContext");
 const mikrotikService = require("../services/mikrotikService");
@@ -6,6 +7,9 @@ const deviceCredentials = require("../services/deviceCredentials");
 const TYPES = new Set(["mikrotik","olt","onu","ont","access_point","cpe","other"]);
 function clean(value, max = 240) { return String(value ?? "").trim().slice(0, max); }
 function sendError(res, error) {
+  if (error.statusCode === 409 || error.code === '23505') {
+    return res.status(409).json({ success:false, code:'DEVICE_DUPLICATE', message:'Device name or endpoint already registered.' });
+  }
   console.error("[Devices API]", error?.message || error);
   return res.status(error?.statusCode || 500).json({ success: false, message: error?.message || "Device operation failed." });
 }
@@ -173,12 +177,16 @@ exports.create = async (req, res) => {
     }
     const { routerId, popId, zoneId } = deviceType === "olt" ? await oltAssignments(body, {}, { requireRouter: true }) : {};
     const parentId = body.parentDeviceId ? Number(body.parentDeviceId) : null;
-    const result = await db.query(`
+    const insert = client => client.query(`
       INSERT INTO network_devices
         (device_type, name, vendor, model, management_ip, management_port, management_username, encrypted_management_password, mac_address, serial_number, location, parent_device_id, notes,
          connection_mode, snmp_version, snmp_port, snmp_community_encrypted, technology, oid_overrides, protocol, router_id, pop_id, zone_id)
       VALUES ($1,$2,$3,$4,$5::inet,$6,$7,$8,$9::macaddr,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,$21,$22,$23)
       RETURNING ${DEVICE_FIELDS}`, [deviceType,name,clean(body.vendor,120)||null,clean(body.model,120)||null,ip||null,deviceType === "olt" ? managementPort : null,deviceType === "olt" ? managementUsername : null,encryptedManagementPassword,mac||null,clean(body.serialNumber,160)||null,clean(body.location,240)||null,Number.isSafeInteger(parentId)&&parentId>0?parentId:null,clean(body.notes,2000)||null,connectionMode,snmpVersion,snmpPort,snmpCommunityEncrypted,technology,JSON.stringify(oidOverrides),protocol,routerId,popId,zoneId]);
+    const result = deviceType === "olt" ? await oltPolicy.save(db, {
+      tenantId:tenantContext.requireTenantId(), name, managementIp:ip, managementPort,
+      managementUsername, connectionMode, protocol, snmpPort, oidOverrides
+    }, null, insert) : await insert(db);
     res.status(201).json({ success: true, device: result.rows[0] });
   } catch (error) { sendError(res, error); }
 };
@@ -198,9 +206,13 @@ exports.update = async (req, res) => {
               host(management_ip) AS "managementIp",
               snmp_version AS "snmpVersion",
               snmp_port AS "snmpPort", management_port AS "managementPort",
-              management_username AS "managementUsername", technology
-         FROM network_devices WHERE id=$1 LIMIT 1`,
-      [id]
+              management_username AS "managementUsername", technology,
+              id, tenant_id AS "tenantId", connection_mode AS "connectionMode", protocol,
+              oid_overrides AS "oidOverrides", xmin::text AS revision,
+              encrypted_management_password IS NOT NULL AS "hasManagementPassword",
+              snmp_community_encrypted IS NOT NULL AS "hasSnmpCommunity"
+         FROM network_devices WHERE id=$1 AND tenant_id=$2 LIMIT 1`,
+      [id, tenantContext.requireTenantId()]
     );
     if (!existing.rowCount) return res.status(404).json({success:false,message:"Device not found."});
     if (existing.rows[0].deviceType === "olt") {
@@ -220,20 +232,18 @@ exports.update = async (req, res) => {
       }
       let oltPort = body.managementPort === "" ? null : body.managementPort == null ? stored.managementPort : Number(body.managementPort);
       if (oltPort !== null && (!Number.isInteger(oltPort) || oltPort < 1 || oltPort > 65535)) return res.status(400).json({ success: false, message: "Management port must be from 1 to 65535." });
-      const duplicate = await db.query(
-        `SELECT id,name FROM network_devices WHERE device_type='olt' AND id<>$1 AND lower(name)=lower($2) LIMIT 1`,
-        [id, name]
-      );
-      if (duplicate.rowCount) return res.status(409).json({success:false,code:"DEVICE_DUPLICATE",message:"Another OLT device already uses this name.",duplicate:duplicate.rows[0]});
-      const connectionMode = "direct";
+      const connectionMode = stored.connectionMode || "direct";
+      if ((body.connectionMode != null && body.connectionMode !== connectionMode) ||
+          (body.protocol != null && body.protocol !== stored.protocol) || body.transport != null) {
+        return res.status(400).json({success:false,message:"Unsupported OLT transport change."});
+      }
       const snmpVersion = clean(body.snmpVersion, 10).toLowerCase() || stored.snmpVersion || "v2c";
       if (snmpVersion && !["v2c", "v3"].includes(snmpVersion)) return res.status(400).json({ success: false, message: "snmpVersion must be 'v2c' or 'v3'." });
       let snmpPort = body.snmpPort === "" ? null : body.snmpPort == null ? stored.snmpPort : Number(body.snmpPort);
       if (snmpPort !== null && (!Number.isInteger(snmpPort) || snmpPort < 1 || snmpPort > 65535)) return res.status(400).json({ success: false, message: "SNMP port must be from 1 to 65535." });
       const technology = clean(body.technology, 10).toLowerCase() || stored.technology || "epon";
       if (technology && !["epon", "gpon"].includes(technology)) return res.status(400).json({ success: false, message: "technology must be 'epon' or 'gpon'." });
-      // Protocol is always SNMP; the stored column keeps its safe default.
-      const protocol = "snmp";
+      const protocol = stored.protocol || "snmp";
       let oidOverrides = null;
       if (body.oidOverrides !== undefined && body.oidOverrides !== null && body.oidOverrides !== "") {
         let parsed = body.oidOverrides;
@@ -264,11 +274,11 @@ exports.update = async (req, res) => {
         connectionMode || "direct", snmpVersion || "v2c", snmpPort, technology || null,
         protocol, routerId, popId, zoneId
       ];
-      if (managementPassword) {
+      if (managementPassword.trim()) {
         sets.push("encrypted_management_password=$" + (params.length + 1));
         params.push(deviceCredentials.encrypt(managementPassword));
       }
-      if (snmpCommunity !== undefined) {
+      if (snmpCommunity?.trim()) {
         sets.push("snmp_community_encrypted=$" + (params.length + 1));
         params.push(snmpCommunity ? deviceCredentials.encrypt(snmpCommunity) : null);
       }
@@ -276,13 +286,20 @@ exports.update = async (req, res) => {
         sets.push("oid_overrides=$" + (params.length + 1) + "::jsonb");
         params.push(JSON.stringify(oidOverrides));
       }
-      const oltResult = await db.query(
+      const tenantId = tenantContext.requireTenantId();
+      const next = { tenantId, name, managementIp:oltIp, managementPort:oltPort, managementUsername:params[6],
+        snmpVersion, snmpPort, protocol, connectionMode, oidOverrides:oidOverrides ?? stored.oidOverrides };
+      params.push(tenantId, stored.revision);
+      const oltResult = await oltPolicy.save(db, next, stored, client => {
+        oltPolicy.requireCredentials(next, stored, body);
+        return client.query(
         `UPDATE network_devices SET ${sets.join(", ")}
-          WHERE id=$1 AND device_type='olt'
+          WHERE id=$1 AND device_type='olt' AND tenant_id=$${params.length-1} AND xmin::text=$${params.length}
           RETURNING ${DEVICE_FIELDS}`,
-        params
-      );
-      if (!oltResult.rowCount) return res.status(404).json({success:false,message:"OLT device not found."});
+          params
+        );
+      });
+      if (!oltResult.rowCount) return res.status(409).json({success:false,message:"OLT changed. Reload before editing."});
       return res.json({success:true,device:oltResult.rows[0],message:"OLT inventory record updated."});
     }
     const ipParts = host.split(".");

@@ -23,12 +23,12 @@ function mockRes() {
 }
 
 function req(params = {}) {
-  return { params, body: {}, query: {}, headers: {}, ip: '127.0.0.1', session: { adminUser: 'tester' } };
+  return { tenantId:42, params, body: {}, query: {}, headers: {}, ip: '127.0.0.1', session: { adminUser: 'tester' } };
 }
 
 const DEVICE_ROW = {
   id: 11,
-  deviceType: 'olt',
+  tenantId:42, deviceType: 'olt',
   name: 'V-SOL-V1601E04-DP',
   vendor: 'V-SOL',
   model: 'V1601E04-DP',
