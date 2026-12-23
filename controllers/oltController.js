@@ -1810,6 +1810,7 @@ async function oltOverview(req, res) {
       db.query(
         `SELECT d.id, d.tenant_id, d.name, d.vendor, d.model, d.technology,
                 host(d.management_ip) AS management_ip, d.management_port,
+                (d.snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity",
                 d.last_seen_at, d.last_test_at, d.last_test_status, r.id AS router_id, r.router_name, dp.id AS pop_id, dp.name AS pop_name, z.id AS zone_id, z.name AS zone_name
            FROM network_devices d
            ${OLT_ASSIGNMENT_JOINS}
@@ -1881,7 +1882,10 @@ async function oltOverview(req, res) {
         ip_address: dev.management_ip || null,
         management_port: dev.management_port || null,
         ...health,
-        capabilities:oltService.capabilities(dev),
+        capabilities: oltService.capabilities({
+          ...dev,
+          hasSnmpCommunity: Boolean(dev.hasSnmpCommunity ?? dev.has_snmp_community ?? dev.snmp_community_enc ?? dev.snmp_community)
+        }),
         last_fetched_at: health.last_live_observation_at,
         router_id: dev.router_id ?? null,
         router_name: dev.router_name || null,

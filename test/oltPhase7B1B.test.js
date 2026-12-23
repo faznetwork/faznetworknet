@@ -254,3 +254,32 @@ test('pollUplinkTraffic computes bps from IF-MIB counters and returns Unavailabl
   assert.equal(failed.available, false);
   assert.equal(failed.status, 'Unavailable');
 });
+
+test('oltOverview projects hasSnmpCommunity so live_uplink_traffic is true without leaking secrets', async t => {
+  t.mock.method(db, 'query', async (sql) => {
+    if (sql.includes('SELECT d.id')) {
+      assert.match(sql, /snmp_community_encrypted IS NOT NULL/i);
+      return {
+        rows: [{
+          id: 11,
+          tenant_id: 1,
+          name: 'V-SOL',
+          vendor: 'V-SOL',
+          technology: 'epon',
+          management_ip: '10.200.11.2',
+          management_port: 161,
+          hasSnmpCommunity: true,
+          last_test_status: 'ok'
+        }]
+      };
+    }
+    return { rows: [] };
+  });
+  const out = res();
+  await ctl.oltOverview(req, out);
+  assert.equal(out.statusCode, 200);
+  const dev = out.body.devices[0];
+  assert.equal(dev.capabilities.live_uplink_traffic, true);
+  assert.equal(dev.snmp_community, undefined);
+  assert.equal(dev.snmp_community_encrypted, undefined);
+});
