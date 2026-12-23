@@ -55,6 +55,38 @@ async function oltAssignments(body, stored = {}, { requireRouter = false } = {})
   return values;
 }
 
+function applyOltEndpointOverrides(base, body) {
+  const next = { ...(base && typeof base === 'object' ? base : {}) };
+  if (Object.hasOwn(body, 'webuiUrl')) {
+    const raw = clean(body.webuiUrl, 512);
+    if (!raw) {
+      delete next.webuiUrl;
+    } else {
+      let parsed;
+      try { parsed = new URL(raw); } catch {
+        throw Object.assign(new Error('Enter a valid Web UI URL (http:// or https://).'), { statusCode: 400 });
+      }
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+        throw Object.assign(new Error('Enter a valid Web UI URL without credentials or query parameters.'), { statusCode: 400 });
+      }
+      next.webuiUrl = raw;
+    }
+  }
+  if (Object.hasOwn(body, 'sshPort')) {
+    if (body.sshPort === '' || body.sshPort == null) {
+      delete next.sshPort;
+    } else {
+      const p = Number(body.sshPort);
+      if (!Number.isInteger(p) || p < 1 || p > 65535) {
+        throw Object.assign(new Error('SSH port must be from 1 to 65535.'), { statusCode: 400 });
+      }
+      if (p === 22) delete next.sshPort;
+      else next.sshPort = p;
+    }
+  }
+  return next;
+}
+
 exports.list = async (req, res) => {
   try {
     const tenantId = tenantContext.requireTenantId();
@@ -174,6 +206,7 @@ exports.create = async (req, res) => {
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return res.status(400).json({ success: false, message: "oidOverrides must be a JSON object." });
         oidOverrides = parsed;
       }
+      oidOverrides = applyOltEndpointOverrides(oidOverrides, body);
     }
     const { routerId, popId, zoneId } = deviceType === "olt" ? await oltAssignments(body, {}, { requireRouter: true }) : {};
     const parentId = body.parentDeviceId ? Number(body.parentDeviceId) : null;
@@ -252,6 +285,9 @@ exports.update = async (req, res) => {
         }
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return res.status(400).json({ success: false, message: "oidOverrides must be a JSON object." });
         oidOverrides = parsed;
+      }
+      if (Object.hasOwn(body, "webuiUrl") || Object.hasOwn(body, "sshPort")) {
+        oidOverrides = applyOltEndpointOverrides(oidOverrides ?? stored.oidOverrides, body);
       }
       const managementPassword = String(body.managementPassword ?? "");
       if (managementPassword.length > 1024) return res.status(400).json({ success: false, message: "Management password is too long." });

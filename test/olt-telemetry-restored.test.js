@@ -93,7 +93,7 @@ test("admin.ejs has the OLT Management form, Test/Sync/Auto-Match UI, NOC widget
 
   // OLT Management form: the simple fields only — Name, Vendor, IP,
   // Port, Username, Password, Serial, Location.
-  for (const id of ["oltName", "oltVendor", "oltManagementIp", "oltManagementPort", "oltManagementUsername", "oltManagementPassword", "oltSerialNumber", "oltLocation"]) {
+  for (const id of ["oltName", "oltVendor", "oltTechnology", "oltModel", "oltManagementIp", "oltSnmpPort", "oltSnmpCommunity", "oltSshPort", "oltManagementUsername", "oltManagementPassword", "oltWebuiUrl", "oltSerialNumber", "oltLocation"]) {
     assert.match(adminView, new RegExp('id="' + id + '"'), "OLT form must contain #" + id);
   }
   assert.match(adminView, /VSOL/);

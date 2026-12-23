@@ -597,40 +597,50 @@
         }
         function oltResetForm(){
             oltEditingId=null;
-            const title=document.getElementById('oltFormTitle');if(title)title.textContent='Register OLT inventory';
+            const title=document.getElementById('oltFormTitle');if(title)title.textContent='Add OLT';
             const submit=document.getElementById('oltFormSubmit');
             const form=document.getElementById('oltCreateForm');if(form)form.reset();
             oltSetFormField('oltRouterId','');
             oltSetFormField('oltPopId','');
+            oltSetFormField('oltTechnology','epon');
+            oltSetFormField('oltSnmpPort','161');
+            oltSetFormField('oltSshPort','22');
             if(typeof window.__oltFilterPopOptions==='function')window.__oltFilterPopOptions('');
             const hint=document.getElementById('oltPasswordHint');if(hint)hint.textContent='Encrypted at rest.';
+            const snmpHint=document.getElementById('oltSnmpCommunityHint');if(snmpHint)snmpHint.textContent='Encrypted at rest.';
             const msg=document.getElementById('oltFormMessage');if(msg){msg.className='small';msg.textContent='';}
-            if(oltDirtyApi){oltDirtyApi.setMode('create','Save OLT inventory');oltDirtyApi.refreshBaseline();}
-            else if(submit)submit.textContent='Save OLT inventory';
+            if(oltDirtyApi){oltDirtyApi.setMode('create','Save OLT');oltDirtyApi.refreshBaseline();}
+            else if(submit)submit.textContent='Save OLT';
         }
         function oltEditDevice(id){
             const device=oltInventoryCache.find(d=>String(d.id)===String(id));
             if(!device){alert('OLT device not found.');return;}
             oltEditingId=device.id;
-            const title=document.getElementById('oltFormTitle');if(title)title.textContent='Edit OLT inventory';
+            const title=document.getElementById('oltFormTitle');if(title)title.textContent='Edit OLT';
             const submit=document.getElementById('oltFormSubmit');
             oltSetFormField('oltName',device.name);
             oltSetFormField('oltRouterId',device.routerId);
             if(typeof window.__oltFilterPopOptions==='function')window.__oltFilterPopOptions(device.routerId);
             oltSetFormField('oltPopId',device.popId||'');
             oltSetFormField('oltVendor',device.vendor||'VSOL');
+            oltSetFormField('oltTechnology',(device.technology||'epon').toLowerCase());
+            oltSetFormField('oltModel',device.model||'');
             oltSetFormField('oltManagementIp',device.managementIp);
-            oltSetFormField('oltManagementPort',device.managementPort);
+            oltSetFormField('oltSnmpPort',device.snmpPort??device.managementPort??161);
+            oltSetFormField('oltSshPort',device.oidOverrides?.sshPort??22);
             oltSetFormField('oltManagementUsername',device.managementUsername);
-            // Passwords are never shown back: leaving them blank keeps the
+            oltSetFormField('oltWebuiUrl',device.oidOverrides?.webuiUrl||'');
+            // Passwords & communities are never shown back: leaving them blank keeps the
             // stored (encrypted) value; entering a new one replaces it.
             oltSetFormField('oltManagementPassword','');
+            oltSetFormField('oltSnmpCommunity','');
             oltSetFormField('oltSerialNumber',device.serialNumber);
             oltSetFormField('oltLocation',device.location);
-            const hint=document.getElementById('oltPasswordHint');if(hint)hint.textContent='Leave blank to keep existing password when endpoint is unchanged.';
+            const hint=document.getElementById('oltPasswordHint');if(hint)hint.textContent='Leave blank to keep existing.';
+            const snmpHint=document.getElementById('oltSnmpCommunityHint');if(snmpHint)snmpHint.textContent='Leave blank to keep existing.';
             const msg=document.getElementById('oltFormMessage');if(msg){msg.className='small';msg.textContent='';}
-            if(oltDirtyApi){oltDirtyApi.setMode('edit');oltDirtyApi.refreshBaseline();}
-            else if(submit)submit.textContent='Save changes';
+            if(oltDirtyApi){oltDirtyApi.setMode('edit','Save OLT');oltDirtyApi.refreshBaseline();}
+            else if(submit)submit.textContent='Save OLT';
             oltOpenDeviceModal();
             setTimeout(()=>document.getElementById('oltName')?.focus(),150);
         }
@@ -1185,25 +1195,43 @@
             const popOptions=(pops||[]).map(p=>`<option value="${escapeHtml(String(p.id))}" data-router-id="${escapeHtml(String(p.router_id||''))}">${escapeHtml(p.name||String(p.id))}</option>`).join('');
             return `
                   <div class="modal fade" id="oltCreateWrap" tabindex="-1" aria-labelledby="oltFormTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable"><div class="modal-content">
-                    <div class="modal-header"><h5 class="modal-title" id="oltFormTitle">Register OLT inventory</h5><button class="btn-close" id="oltFormClose" type="button" data-bs-dismiss="modal" aria-label="Close"></button></div>
-                    <div class="modal-body"><form id="oltCreateForm"><div class="row g-3">
-                      <div class="col-md-6"><label class="form-label" for="oltName">Device name *</label><input id="oltName" name="name" class="form-control" required maxlength="120"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltVendor">Vendor</label><select id="oltVendor" name="vendor" class="form-select"><option value="VSOL" selected>VSOL</option><option value="BDCOM">BDCOM</option><option value="C-Data">C-Data</option><option value="Huawei">Huawei</option><option value="ZTE">ZTE</option></select></div>
-                      <div class="col-md-6"><label class="form-label" for="oltRouterId">MikroTik Router *</label>
-                        <select id="oltRouterId" name="routerId" class="form-select" required>
-                          <option value="">${routers?'Select MikroTik router':'Router list unavailable'}</option>${options(routers||[],'router_name')}
-                        </select></div>
-                      <div class="col-md-6"><label class="form-label" for="oltPopId">POP (optional)</label>
-                        <select id="oltPopId" name="popId" class="form-select" ${pops?'':'disabled'}>
-                          <option value="">${pops?'No POP assigned':'POP list unavailable'}</option>${popOptions}
-                        </select></div>
-                      <div class="col-md-6"><label class="form-label" for="oltManagementIp">Management IP</label><input id="oltManagementIp" name="managementIp" class="form-control" placeholder="10.200.11.2"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltManagementPort">Management port</label><input id="oltManagementPort" name="managementPort" type="number" min="1" max="65535" class="form-control" placeholder="161"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltManagementUsername">Management username</label><input id="oltManagementUsername" name="managementUsername" class="form-control" maxlength="160" autocomplete="off"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltManagementPassword">Management password</label><input id="oltManagementPassword" name="managementPassword" type="password" class="form-control" maxlength="1024" autocomplete="new-password"><div class="form-text" id="oltPasswordHint">Encrypted at rest.</div></div>
-                      <div class="col-md-6"><label class="form-label" for="oltSerialNumber">Serial number</label><input id="oltSerialNumber" name="serialNumber" class="form-control" maxlength="160"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltLocation">Location</label><input id="oltLocation" name="location" class="form-control" maxlength="240"></div>
-                    </div><div id="oltFormMessage" class="small mt-3" role="status"></div><div class="d-flex justify-content-end gap-2 mt-3"><button class="btn btn-outline-secondary" id="oltFormCancel" type="button" data-bs-dismiss="modal">Cancel</button><button class="btn btn-success" id="oltFormSubmit" type="submit">Save OLT inventory</button></div></form></div>
+                    <div class="modal-header"><h5 class="modal-title" id="oltFormTitle">Add OLT</h5><button class="btn-close" id="oltFormClose" type="button" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body"><form id="oltCreateForm">
+                      <div class="small fw-semibold text-uppercase text-muted mb-2">Identity &amp; Assignment</div>
+                      <div class="row g-2.5 mb-3">
+                        <div class="col-md-6"><label class="form-label small fw-semibold mb-1" for="oltName">Device Name *</label><input id="oltName" name="name" class="form-control form-control-sm" required maxlength="120" placeholder="e.g. V-SOL Core"></div>
+                        <div class="col-6 col-md-3"><label class="form-label small fw-semibold mb-1" for="oltVendor">Vendor</label><select id="oltVendor" name="vendor" class="form-select form-select-sm"><option value="VSOL" selected>VSOL</option><option value="BDCOM">BDCOM</option><option value="C-Data">C-Data</option><option value="Huawei">Huawei</option><option value="ZTE">ZTE</option></select></div>
+                        <div class="col-6 col-md-3"><label class="form-label small fw-semibold mb-1" for="oltTechnology">Technology</label><select id="oltTechnology" name="technology" class="form-select form-select-sm"><option value="epon" selected>EPON</option><option value="gpon">GPON</option></select></div>
+                        <div class="col-md-4"><label class="form-label small fw-semibold mb-1" for="oltModel">Model</label><input id="oltModel" name="model" class="form-control form-control-sm" maxlength="120" placeholder="V1601E04-DP"></div>
+                        <div class="col-md-4"><label class="form-label small fw-semibold mb-1" for="oltRouterId">MikroTik Router *</label>
+                          <select id="oltRouterId" name="routerId" class="form-select form-select-sm" required>
+                            <option value="">${routers?'Select MikroTik router':'Router list unavailable'}</option>${options(routers||[],'router_name')}
+                          </select></div>
+                        <div class="col-md-4"><label class="form-label small fw-semibold mb-1" for="oltPopId">POP (optional)</label>
+                          <select id="oltPopId" name="popId" class="form-select form-select-sm" ${pops?'':'disabled'}>
+                            <option value="">${pops?'No POP assigned':'POP list unavailable'}</option>${popOptions}
+                          </select></div>
+                      </div>
+                      <div class="small fw-semibold text-uppercase text-muted mb-2">Connection &amp; Credentials</div>
+                      <div class="row g-2.5 mb-3">
+                        <div class="col-md-6"><label class="form-label small fw-semibold mb-1" for="oltManagementIp">Management IP *</label><input id="oltManagementIp" name="managementIp" class="form-control form-control-sm" required placeholder="10.200.x.x"></div>
+                        <div class="col-6 col-md-3"><label class="form-label small fw-semibold mb-1" for="oltSnmpPort">SNMP Port</label><input id="oltSnmpPort" name="snmpPort" type="number" min="1" max="65535" class="form-control form-control-sm" value="161" placeholder="161"></div>
+                        <div class="col-6 col-md-3"><label class="form-label small fw-semibold mb-1" for="oltSshPort">SSH Port</label><input id="oltSshPort" name="sshPort" type="number" min="1" max="65535" class="form-control form-control-sm" value="22" placeholder="22"></div>
+                        <div class="col-md-4"><label class="form-label small fw-semibold mb-1" for="oltSnmpCommunity">SNMP Community</label><input id="oltSnmpCommunity" name="snmpCommunity" type="password" class="form-control form-control-sm" maxlength="160" autocomplete="new-password"><div class="form-text" id="oltSnmpCommunityHint">Encrypted at rest.</div></div>
+                        <div class="col-md-4"><label class="form-label small fw-semibold mb-1" for="oltManagementUsername">Management Username</label><input id="oltManagementUsername" name="managementUsername" class="form-control form-control-sm" maxlength="160" autocomplete="off"></div>
+                        <div class="col-md-4"><label class="form-label small fw-semibold mb-1" for="oltManagementPassword">Management Password</label><input id="oltManagementPassword" name="managementPassword" type="password" class="form-control form-control-sm" maxlength="1024" autocomplete="new-password"><div class="form-text" id="oltPasswordHint">Encrypted at rest.</div></div>
+                        <div class="col-12"><label class="form-label small fw-semibold mb-1" for="oltWebuiUrl">Web UI URL (optional)</label><input id="oltWebuiUrl" name="webuiUrl" type="url" class="form-control form-control-sm" maxlength="256" placeholder="https://10.200.x.x"></div>
+                      </div>
+                      <details class="border rounded-3 px-2.5 py-2 bg-light-subtle">
+                        <summary class="small fw-semibold text-muted" style="cursor:pointer">Optional Metadata (Serial &amp; Location)</summary>
+                        <div class="row g-2.5 mt-1">
+                          <div class="col-md-6"><label class="form-label small fw-semibold mb-1" for="oltSerialNumber">Serial Number</label><input id="oltSerialNumber" name="serialNumber" class="form-control form-control-sm" maxlength="160"></div>
+                          <div class="col-md-6"><label class="form-label small fw-semibold mb-1" for="oltLocation">Location</label><input id="oltLocation" name="location" class="form-control form-control-sm" maxlength="240"></div>
+                        </div>
+                      </details>
+                      <div id="oltFormMessage" class="small mt-3" role="status"></div>
+                      <div class="d-flex justify-content-end gap-2 mt-3"><button class="btn btn-outline-secondary btn-sm" id="oltFormCancel" type="button" data-bs-dismiss="modal">Cancel</button><button class="btn btn-olt-stone btn-sm" id="oltFormSubmit" type="submit">Save OLT</button></div>
+                    </form></div>
                   </div></div></div>`;
         }
 
@@ -1236,7 +1264,8 @@
                 const payload=Object.fromEntries(new FormData(oltForm).entries());
                 payload.deviceType='olt';
                 if(oltEditingId&&!String(payload.managementPassword||'').trim())delete payload.managementPassword;
-                if(msg){msg.className='small text-muted';msg.textContent='Saving OLT inventory…';}
+                if(oltEditingId&&!String(payload.snmpCommunity||'').trim())delete payload.snmpCommunity;
+                if(msg){msg.className='small text-muted';msg.textContent='Saving OLT…';}
                 const url=oltEditingId?'/api/devices/'+encodeURIComponent(oltEditingId):'/api/devices';
                 const method=oltEditingId?'PUT':'POST';
                 await window.jsonFetchStrict(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -1244,7 +1273,7 @@
                 await loadOltManagement('dashboard');
             };
             if(oltForm&&oltSubmitBtn&&window.FazDirtySave){
-                oltDirtyApi=window.FazDirtySave.attach({container:oltForm,button:oltSubmitBtn,mode:'create',createLabel:'Save OLT inventory',errorElement:'#oltFormMessage',onSave:submitOltForm});
+                oltDirtyApi=window.FazDirtySave.attach({container:oltForm,button:oltSubmitBtn,mode:'create',createLabel:'Save OLT',errorElement:'#oltFormMessage',onSave:submitOltForm});
             }else if(oltForm){
                 oltForm.addEventListener('submit',async event=>{
                     event.preventDefault();

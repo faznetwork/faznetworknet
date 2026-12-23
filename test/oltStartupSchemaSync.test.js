@@ -349,5 +349,6 @@ test("(b) the admin UI has no Protocol select and no connection-mode field", () 
   assert.ok(!adminEjs.includes("updateOltProtocolFields"), "no protocol field updater may remain");
   assert.ok(adminEjs.includes('id="oltName"'), "the simple form keeps the Name field");
   assert.ok(adminEjs.includes('id="oltManagementIp"'), "the simple form keeps the Host / IP field");
-  assert.ok(adminEjs.includes('id="oltManagementPort"'), "the simple form keeps the Port field");
+  assert.ok(adminEjs.includes('id="oltSnmpPort"'), "the OLT form keeps the SNMP Port field");
+  assert.ok(adminEjs.includes('id="oltSshPort"'), "the OLT form keeps the SSH Port field");
 });

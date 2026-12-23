@@ -340,3 +340,69 @@ test('syncOlt falls back to refreshFromWebui when SNMP returns 0 readings withou
   assert.equal(out.body.processed, 1);
   assert.equal(evaluate.mock.calls.length, 0);
 });
+
+test('devicesController persists webuiUrl, sshPort, technology, model on OLT create and edit', async t => {
+  const devicesCtl = require('../controllers/devicesController');
+  const tenants = require('../services/tenantContext');
+  const writes = [];
+  t.mock.method(db, 'withTransaction', (fn) => fn(db));
+  t.mock.method(db, 'query', async (sql, params) => {
+    if (sql.includes('xmin::text AS revision')) {
+      return {
+        rows: [{
+          ...pilot,
+          managementPort: null,
+          snmpPort: 161,
+          oidOverrides: { webuiUrl: 'https://10.200.11.2' },
+          revision: '1'
+        }],
+        rowCount: 1
+      };
+    }
+    if (sql.includes('FROM router_devices')) return { rows: [{ id: 3 }], rowCount: 1 };
+    if (sql.includes('FROM vpn_clients')) return { rows: [{ id: 22 }], rowCount: 1 };
+    if (sql.includes('lower(trim(name))')) return { rows: [] };
+    if (/INSERT INTO network_devices|UPDATE network_devices/.test(sql)) {
+      writes.push({ sql, params });
+      return { rows: [{ id: 11 }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+
+  const outCreate = res();
+  await tenants.runWithTenant(1, () => devicesCtl.create({
+    body: {
+      deviceType: 'olt',
+      name: 'V-SOL',
+      vendor: 'VSOL',
+      technology: 'gpon',
+      model: 'V1601E04-DP',
+      routerId: 3,
+      managementIp: '10.200.11.2',
+      snmpPort: 161,
+      sshPort: 2222,
+      webuiUrl: 'https://10.200.11.2'
+    }
+  }, outCreate));
+  assert.equal(outCreate.statusCode, 201);
+  assert.equal(writes[0].params[3], 'V1601E04-DP');
+  assert.equal(writes[0].params[17], 'gpon');
+  assert.deepEqual(JSON.parse(writes[0].params[18]), { webuiUrl: 'https://10.200.11.2', sshPort: 2222 });
+
+  const outUpdate = res();
+  await tenants.runWithTenant(1, () => devicesCtl.update({
+    params: { id: '11' },
+    body: {
+      name: 'V-SOL',
+      routerId: 3,
+      managementIp: '10.200.11.2',
+      snmpPort: 161,
+      sshPort: 22,
+      webuiUrl: 'https://10.200.11.2',
+      managementPassword: '',
+      snmpCommunity: ''
+    }
+  }, outUpdate));
+  assert.equal(outUpdate.statusCode, 200);
+  assert.doesNotMatch(writes[1].sql.split('RETURNING')[0], /encrypted_management_password|snmp_community_encrypted/);
+});

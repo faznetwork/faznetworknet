@@ -466,17 +466,14 @@ test("testVsol on a closed port says the port did not accept a TCP connection ei
   assert.ok(!/accepts TCP connections/.test(result.error), "a closed port must not be reported as a TCP forward");
 });
 
-test("OLT form is simple: only Name, Vendor, IP, Port, Username, Password, Serial, Location — no Protocol, connection mode, SNMP or OID fields", () => {
+test("OLT form exposes essential OLT connection fields without Protocol or connection mode selects", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const adminEjs = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
-  // The eight simple fields the form keeps.
-  for (const id of ["oltName", "oltVendor", "oltManagementIp", "oltManagementPort", "oltManagementUsername", "oltManagementPassword", "oltSerialNumber", "oltLocation"]) {
+  for (const id of ["oltName", "oltVendor", "oltTechnology", "oltModel", "oltManagementIp", "oltSnmpPort", "oltSnmpCommunity", "oltSshPort", "oltManagementUsername", "oltManagementPassword", "oltWebuiUrl", "oltSerialNumber", "oltLocation"]) {
     assert.ok(adminEjs.includes('id="' + id + '"'), "the OLT form must keep the " + id + " field");
   }
-  // Everything removed: Protocol select, connection mode, SNMP fields,
-  // OID overrides, Technology/Model/Notes, and the 1101 warning text.
-  for (const gone of ["oltProtocol", "oltConnectionMode", "oltConnectionHint", "oltSnmpVersion", "oltSnmpPort", "oltSnmpCommunity", "oltOidOverrides", "oltTechnology", "oltModel", "oltNotes", "updateOltProtocolFields", "oltProtocolLabel"]) {
+  for (const gone of ["oltProtocol", "oltConnectionMode", "oltConnectionHint", "oltSnmpVersion", "oltOidOverrides", "oltNotes", "updateOltProtocolFields", "oltProtocolLabel"]) {
     assert.ok(!adminEjs.includes(gone), "the OLT form must not contain " + gone);
   }
   assert.ok(!adminEjs.includes('value="web-https"'), "the OLT form must not offer a Web UI protocol");
