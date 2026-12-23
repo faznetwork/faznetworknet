@@ -959,8 +959,32 @@ async function syncOlt(req, res) {
     }
 
     const poll = await pollSnmp(device, 15000);
-    if (poll.supported === false || !poll.readings?.length) {
+    if (poll.supported === false) {
       return sendError(res, 503, poll.message || 'No live OLT readings available.');
+    }
+    if (!poll.readings?.length) {
+      const webui = await refreshFromWebui(device);
+      if (!webui.ok) {
+        return sendError(res, 503, webui.error || poll.message || 'No live OLT readings available.');
+      }
+      const inventoryRows = await loadLatestInventory(device.id);
+      const correlated = inventoryRows.map(inventoryRowToOnu);
+      const readingsByOnuId = new Map(correlated.map((o) => [o.onuId, o]));
+      const cache = await rederiveCustomerCache(device, correlated, readingsByOnuId);
+      const latest = correlated.reduce((max, r) => Math.max(max, r.observedAt ? new Date(r.observedAt).getTime() : 0), 0) || Date.now();
+      const health = observation.state(latest, 'webui', Boolean(webui.notes?.length));
+      await db.query('UPDATE network_devices SET last_seen_at=GREATEST(last_seen_at,$2) WHERE id=$1', [device.id, new Date(latest)]);
+      await updateLastTest(device.id, health.connected ? 'ok' : 'degraded', 'Direct OLT Web UI observation: ' + health.connection_state);
+      return res.json({
+        success: true,
+        ...health,
+        processed: webui.processed || 0,
+        pruned: webui.pruned || { migrated: 0, removed: 0 },
+        webui,
+        matched: cache.matched,
+        counts: { onus: correlated.length, matched: cache.matched, unmatched: cache.unmatched },
+        checkedAt
+      });
     }
     const previous = await loadLatestInventory(device.id);
     const { processed, skipped } = await upsertReadings(device.id, poll.readings);

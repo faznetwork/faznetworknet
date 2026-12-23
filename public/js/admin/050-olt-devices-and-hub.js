@@ -124,9 +124,15 @@
                         +'<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Warning: '+sevCounts.warning+'</span>'
                         +'<span class="badge bg-secondary-subtle text-secondary-emphasis border">Info: '+sevCounts.info+'</span>'
                         +'</div></div>'
-                        +(rows.length?'<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>Time</th><th>Type</th><th>Level</th><th>Source</th><th>Message</th></tr></thead><tbody>'
+                        +(rows.length?'<div class="d-none d-md-block table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>Time</th><th>Type</th><th>Level</th><th>Source</th><th>Message</th></tr></thead><tbody>'
                             +rows.map(a=>'<tr><td class="text-nowrap small text-muted">'+escapeHtml(a.time||'—')+'</td><td class="small fw-semibold">'+escapeHtml(a.type||'—')+'</td><td>'+sevBadge(a.level)+'</td><td class="font-monospace small">'+escapeHtml(a.source||'—')+'</td><td class="small">'+escapeHtml(a.message||'—')+'</td></tr>').join('')
-                            +'</tbody></table></div>':'<div class="text-muted">'+escapeHtml(mt('olt_no_alarms','No alarms reported.'))+'</div>')+'</div>');
+                            +'</tbody></table></div><div class="d-md-none d-flex flex-column gap-2">'
+                            +rows.map(a=>'<div class="olt-alarm-mobile-card p-2.5">'
+                                +'<div class="d-flex align-items-center justify-content-between gap-2 mb-1">'+sevBadge(a.level)+'<span class="small text-muted">'+escapeHtml(a.time||'—')+'</span></div>'
+                                +'<div class="small fw-semibold text-dark">'+escapeHtml(a.type||'—')+(a.source?' · <code class="small">'+escapeHtml(a.source)+'</code>':'')+'</div>'
+                                +'<div class="small text-muted mt-1 text-break">'+escapeHtml(a.message||'—')+'</div>'
+                                +'</div>').join('')
+                            +'</div>':'<div class="text-muted">'+escapeHtml(mt('olt_no_alarms','No alarms reported.'))+'</div>')+'</div>');
                 }else{
                     const rows=d.ponPorts||[];
                     const tempPill=(t)=>{
@@ -140,7 +146,7 @@
                         const up=s==='up'||s==='online'||s==='1';
                         return '<span class="badge rounded-pill '+(up?'bg-success-subtle text-success border border-success-subtle':'bg-secondary-subtle text-secondary-emphasis border')+'">'+escapeHtml(st||'—')+'</span>';
                     };
-                    oltHubSet(deviceId,'<div class="border rounded-3 p-3 bg-white"><div class="d-flex align-items-center justify-content-between mb-3"><div class="fw-bold">'+escapeHtml(mt('olt_pon_ports','PON Ports'))+'</div><span class="small text-muted">'+rows.length+' port'+(rows.length===1?'':'s')+'</span></div>'
+                    oltHubSet(deviceId,'<div class="border rounded-3 p-3 bg-white"><div class="d-flex align-items-center justify-content-between mb-3"><div class="fw-bold text-muted small text-uppercase">Interfaces</div><span class="small text-muted">'+rows.length+' port'+(rows.length===1?'':'s')+'</span></div>'
                         +(rows.length?'<div class="row g-2">'
                             +rows.map(p=>'<div class="col-12 col-sm-6 col-xl-3"><div class="border rounded-3 p-2.5 bg-light-subtle h-100 d-flex flex-column justify-content-between">'
                                 +'<div><div class="d-flex align-items-center justify-content-between gap-2 mb-2"><strong class="font-monospace text-dark">'+escapeHtml(p.ponPort)+'</strong>'+linkPill(p.linkStatus)+'</div>'
@@ -348,35 +354,45 @@
         }
         async function oltOnuDrawer(deviceId,onuId,onuMac,customerLabel,customerId,customerUsername){
             document.getElementById('oltOnuDrawer')?.remove();
+            const cachedDev=oltInventoryCache.find(d=>String(d.id)===String(deviceId))||null;
+            const hasSshCaps=Boolean(cachedDev?.managementIp&&cachedDev?.managementUsername&&cachedDev?.hasManagementPassword);
             const wrap=document.createElement('div');
             wrap.innerHTML='<div class="offcanvas offcanvas-end" tabindex="-1" id="oltOnuDrawer" style="width:min(480px,100vw);--bs-offcanvas-width:min(480px,100vw)"><div class="offcanvas-header px-3 px-sm-4"><h5 class="offcanvas-title font-monospace text-break" style="word-break:break-word;overflow-wrap:anywhere;min-width:0">'+escapeHtml(onuId)+'</h5><button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="offcanvas" aria-label="Close"></button></div>'
                 +'<div class="offcanvas-body px-3 px-sm-4" style="overflow-x:hidden;word-break:break-word;overflow-wrap:anywhere"><div class="small text-muted mb-2 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(onuMac||'')+(customerLabel?' · '+escapeHtml(customerLabel):'')+'</div>'
                 +'<div id="oltOnuDrawerBody"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>'
                 +'<hr><div class="d-flex flex-wrap gap-2">'
-                +'<button type="button" class="btn btn-sm btn-warning" id="oltOnuInstantRebootBtn" disabled>'+escapeHtml(mt('olt_instant_reboot','Instant Reboot'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-warning" id="oltOnuInstantRebootBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_instant_reboot','Instant Reboot'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-warning" id="oltOnuRebootBtn" disabled>'+escapeHtml(mt('olt_schedule_reboot','Schedule Reboot'))+'</button>'
-                +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuResetBtn" disabled>'+escapeHtml(mt('olt_reset_onu','Reset ONU'))+'</button>'
-                +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuDeregisterBtn" disabled>'+escapeHtml(mt('olt_deregister_onu','Deregister ONU'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuResetBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_reset_onu','Reset ONU'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuDeregisterBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_deregister_onu','Deregister ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuEnableBtn" disabled title="Not supported on this OLT firmware">'+escapeHtml(mt('olt_enable_onu','Enable ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuDisableBtn" disabled title="Not supported on this OLT firmware">'+escapeHtml(mt('olt_disable_onu','Disable ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-primary" id="oltOnuSetupPppoeBtn">'+escapeHtml(mt('olt_setup_pppoe','Setup ONU PPPoE'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-info" id="oltOnuVlanBtn">'+escapeHtml(mt('olt_vlan_setup','ONU VLAN Setup'))+'</button>'
-                +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuAccessBtn"'+(customerId?'':' disabled title="'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'"')+'>'+escapeHtml(mt('olt_access_onu','Access ONU'))+'</button>'
-                +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuTempLinkBtn"'+(customerId?'':' disabled title="'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'"')+'>'+escapeHtml(mt('olt_temp_link','ONU Temp Link'))+'</button>'
-                +'</div><div class="small text-muted mt-2 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_unsupported_note','Enable / Disable ONU is not supported on this OLT firmware. Instant Reboot, Reset, and Deregister run via SSH CLI when configured.'))+'</div>'+(customerId?'':'<div class="small text-muted mt-2">'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'</div>')
+                +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuAccessBtn" title="'+escapeHtml(customerId?'Open customer router remote web UI':'Bind a customer to use Access Router')+'"'+(customerId?'':' disabled')+'>'+escapeHtml(mt('olt_access_router','Access Router'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuTempLinkBtn" title="'+escapeHtml(customerId?'Create temporary customer router link':'Bind a customer to use Router Temp Link')+'"'+(customerId?'':' disabled')+'>'+escapeHtml(mt('olt_router_temp_link','Router Temp Link'))+'</button>'
+                +'</div><div class="small text-muted mt-2 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_unsupported_note','Enable / Disable ONU is not supported on this OLT firmware. Instant Reboot, Reset, and Deregister run via SSH CLI when configured.'))+'</div>'+(customerId?'':'<div class="small text-muted mt-2">'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access Router.'))+'</div>')
                 +'<div id="oltOnuDrawerStatus" class="small mt-3 text-break" style="word-break:break-word;overflow-wrap:anywhere" role="status"></div></div></div>';
             document.body.appendChild(wrap.firstElementChild);
             const drawerEl=document.getElementById('oltOnuDrawer');
             if(window.bootstrap)new window.bootstrap.Offcanvas(drawerEl).show();
             const status=html=>{const el=document.getElementById('oltOnuDrawerStatus');if(el)el.innerHTML=html;};
+            const actionBtns=['#oltOnuInstantRebootBtn','#oltOnuRebootBtn','#oltOnuResetBtn','#oltOnuDeregisterBtn'].map(s=>drawerEl.querySelector(s)).filter(Boolean);
             const write=async(path,body,opts)=>{
                 const confirm=await oltConfirmModal(opts);
                 if(confirm===null||confirm===false)return;
+                const prevDisabled=actionBtns.map(b=>b.disabled);
+                actionBtns.forEach(b=>{b.disabled=true;});
+                status('<div class="alert alert-info py-2 px-3 mb-0 d-flex align-items-center gap-2"><span class="spinner-border spinner-border-sm flex-shrink-0"></span><span>Executing '+escapeHtml(opts.title||'action')+' on OLT…</span></div>');
                 try{
                     const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,onuId,onuMac,confirm:opts.typedWord?confirm:undefined}),timeout:20000});
                     if(!d||d.success===false)throw new Error(d?.message||'OLT action failed.');
-                    status('<span class="text-success">'+escapeHtml(d.result?.message||mt('olt_action_done','Done.'))+'</span>');
-                }catch(error){status('<span class="text-danger">'+escapeHtml(error.message||'OLT action failed.')+'</span>');}
+                    status('<div class="alert alert-success py-2 px-3 mb-0"><i class="bi bi-check-circle me-1"></i><strong>Success:</strong> '+escapeHtml(d.result?.message||mt('olt_action_done','Done.'))+'</div>');
+                }catch(error){
+                    status('<div class="alert alert-danger py-2 px-3 mb-0"><i class="bi bi-exclamation-triangle me-1"></i><strong>Failed:</strong> '+escapeHtml(error.message||'OLT action failed.')+'</div>');
+                }finally{
+                    actionBtns.forEach((b,i)=>{b.disabled=prevDisabled[i];});
+                }
             };
             const ponLabel=String(onuId||'').split(':')[0]||'PON';
             document.getElementById('oltOnuInstantRebootBtn')?.addEventListener('click',()=>void write('onu/reboot',{mode:'instant'},{title:mt('olt_instant_reboot','Instant Reboot ONU'),message:onuId+' ('+ponLabel+') — Immediately reboots this ONU via SSH CLI. The subscriber connection will drop for ~60 seconds.'}));
@@ -673,12 +689,12 @@
             const ponPorts=[...new Set(allOnus.map(o=>o.ponPort).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
 
             dynamic.innerHTML=`<section class="admin-view p-3" id="ontInformationView">
-              <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-                <div class="me-auto"><div class="small text-success fw-bold">CORE SYSTEM / OPTICAL MONITOR</div>
-                <h3 class="mb-1">ONT Information</h3>
-                <div class="text-muted">Live ONU / ONT inventory and 3-tier optical signal monitor across all registered OLTs.</div></div>
-                <button class="btn btn-outline-success" id="ontRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh ONTs</button>
-                <button class="btn btn-outline-secondary" id="ontGoOltBtn"><i class="bi bi-diagram-3 me-1"></i>OLT Management</button>
+              <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+                <div class="text-muted small">Live ONU / ONT inventory and 3-tier optical signal monitor across all registered OLTs.</div>
+                <div class="d-flex flex-wrap gap-2">
+                  <button class="btn btn-outline-success btn-sm" id="ontRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh ONTs</button>
+                  <button class="btn btn-outline-secondary btn-sm" id="ontGoOltBtn"><i class="bi bi-diagram-3 me-1"></i>OLT Management</button>
+                </div>
               </div>
               <div class="row g-3 mb-3">
                 <div class="col-6 col-xl-3"><div class="card bg-white border rounded-3 shadow-sm h-100"><div class="card-body py-2.5 px-3"><div class="small text-muted">Total ONUs</div><div class="fs-4 fw-bold text-dark">${total}</div></div></div></div>
@@ -940,12 +956,12 @@
             }).join(''):'<div class="card border-0 shadow-sm"><div class="card-body text-center text-muted py-5">No registered OLTs found.</div></div>';
 
             dynamic.innerHTML=`<section class="admin-view p-3" id="fiberTopologyView">
-              <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-                <div class="me-auto"><div class="small text-success fw-bold">CORE SYSTEM / OPTICAL DISTRIBUTION</div>
-                <h3 class="mb-1">Fiber Topology</h3>
-                <div class="text-muted">Live optical PON distribution tree (OLT → PON Port → Splitter / TJ Box → ONU → Customer) with port health rollups.</div></div>
-                <button class="btn btn-outline-success" id="topoRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Tree</button>
-                <button class="btn btn-outline-secondary" id="topoGoOntBtn"><i class="bi bi-hdd-stack me-1"></i>ONT Information</button>
+              <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+                <div class="text-muted small">Live optical PON distribution tree (OLT → PON Port → Splitter / TJ Box → ONU → Customer) with port health rollups.</div>
+                <div class="d-flex flex-wrap gap-2">
+                  <button class="btn btn-outline-success btn-sm" id="topoRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Tree</button>
+                  <button class="btn btn-outline-secondary btn-sm" id="topoGoOntBtn"><i class="bi bi-hdd-stack me-1"></i>ONU / ONT List</button>
+                </div>
               </div>
               <div id="topoOutageBannerHost" class="mb-3"></div>
               ${treeHtml}
@@ -1275,6 +1291,8 @@
                     onCacheOlts:list=>{oltInventoryCache=list;},
                     onOpenDetail:openOltDetail,
                     onOpenSystemInfo:oltOpenSystemInfoModal,
+                    onEditOlt:id=>oltEditDevice(id),
+                    onDeleteOlt:id=>void oltDeleteDevice(id),
                     onAddOlt:()=>{
                         const drawer=document.getElementById('oltCreateWrap');
                         oltResetForm();drawer&&oltOpenDeviceModal();
@@ -1312,9 +1330,8 @@
                 }catch(_){/* counts are best-effort */}
             }
             dynamic.innerHTML='<section class="admin-view p-3" id="oltHubListView">'
-                +'<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><div class="me-auto">'
-                +'<div class="small text-primary fw-bold">'+esc(mt('olt_management','OLT Management'))+'</div>'
-                +'<h3 class="mb-1">'+esc(title)+'</h3></div>'
+                +'<div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">'
+                +'<div class="small text-muted">'+(kind==='alarms'?'Live OLT event &amp; alarm history':'Live PON port optics &amp; VLAN configuration')+'</div>'
                 +'<button class="btn btn-outline-secondary btn-sm" id="oltHubListRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>'+esc(mt('refresh','Refresh'))+'</button></div>'
                 +(devices.length?devices.map(device=>{
                     const ports=ponSummaryByDevice[device.id]||[];

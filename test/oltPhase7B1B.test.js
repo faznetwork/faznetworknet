@@ -283,3 +283,42 @@ test('oltOverview projects hasSnmpCommunity so live_uplink_traffic is true witho
   assert.equal(dev.snmp_community, undefined);
   assert.equal(dev.snmp_community_encrypted, undefined);
 });
+
+test('syncOlt falls back to refreshFromWebui when SNMP returns 0 readings without calling evaluateOltOutages', async t => {
+  const now = new Date();
+  const outage = require('../services/oltOutageService');
+  const evaluate = t.mock.method(outage, 'evaluateOltOutages', async () => { throw new Error('must not evaluate'); });
+  t.mock.method(db, 'query', async (sql) => {
+    if (sql.includes('FROM network_devices')) return { rows: [{ ...pilot, oidOverrides: { webuiUrl: 'https://192.0.2.9:443' } }] };
+    if (sql.includes('FROM olt_onu_inventory WHERE')) {
+      return {
+        rows: [{
+          id: 1,
+          olt_device_id: 11,
+          onu_id: 'EPON0/1:1',
+          pon_port: 'EPON0/1',
+          onu_mac: '02:00:00:00:00:01',
+          status: 'online',
+          rx_power_dbm: -19.5,
+          observed_at: now
+        }]
+      };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+  t.mock.method(olt, 'pollDevice', async () => ({ supported: true, readings: [], fullSnapshot: false }));
+  t.mock.method(vsolWebui, 'fetchWebuiTelemetry', async () => ({
+    readings: [{ onuId: 'EPON0/1:1', ponPort: 'EPON0/1', onuMac: '02:00:00:00:00:01', status: 'online', rxPowerDbm: -19.5, observedAt: now }],
+    macRows: [],
+    macPages: 1,
+    notes: []
+  }));
+  const out = res();
+  await ctl.syncOlt(req, out);
+  assert.equal(out.statusCode, 200);
+  assert.equal(out.body.success, true);
+  assert.equal(out.body.connection_state, 'fresh');
+  assert.equal(out.body.telemetry_source, 'webui');
+  assert.equal(out.body.processed, 1);
+  assert.equal(evaluate.mock.calls.length, 0);
+});
