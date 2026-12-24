@@ -54,6 +54,7 @@ function sessionReq(username, phone, body) {
 function selfCareCustomerRow(overrides = {}) {
   return {
     id: CUSTOMER_ID,
+    tenant_id: 1,
     username: USERNAME,
     phone: PHONE,
     whatsapp_phone: PHONE,
@@ -96,7 +97,7 @@ function createVerificationFake({ seedVerifications = [] } = {}) {
   const byUsername = { [USERNAME.toLowerCase()]: selfCareCustomerRow() };
   async function fakeQuery(sql, params = []) {
     const s = String(sql);
-    if (s.includes("SELECT id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew")) {
+    if (s.includes("SELECT id,tenant_id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew")) {
       const row = byUsername[String(params[0] || "").toLowerCase()];
       return { rows: row ? [{ ...row }] : [] };
     }
@@ -343,7 +344,7 @@ test("self-care creates a MAC reset request with a valid mac_reset token and ret
   assert.equal(res.payload.request.status, "pending");
   const insert = seen.find((q) => q.sql.includes("INSERT INTO mac_reset_requests"));
   assert.ok(insert);
-  assert.deepEqual(insert.params, [CUSTOMER_ID, "Installed a new router."]);
+  assert.deepEqual(insert.params, [CUSTOMER_ID, "Installed a new router.", 1]);
   // The token is single-use: the consume UPDATE ran against channel mac_reset.
   const consume = seen.find((q) => q.sql.includes("UPDATE customer_verifications SET consumed_at=NOW(), verification_token_hash=NULL"));
   assert.ok(consume);
@@ -462,7 +463,7 @@ test("self-care lists only the logged-in customer MAC reset requests, newest fir
   assert.deepEqual(res.payload.requests, [own]);
   const list = seen.find((q) => q.sql.includes("FROM mac_reset_requests WHERE customer_id=$1"));
   assert.ok(list);
-  assert.deepEqual(list.params, [CUSTOMER_ID]);
+  assert.deepEqual(list.params, [CUSTOMER_ID, 1]);
   assert.match(list.sql, /ORDER BY created_at DESC LIMIT 50/);
 });
 

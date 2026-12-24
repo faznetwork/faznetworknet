@@ -242,7 +242,7 @@ function createControllerFake({ seedVerifications = [] } = {}) {
   };
   async function fakeQuery(sql, params = []) {
     const s = String(sql);
-    if (s.includes('SELECT id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew')) {
+    if (s.includes('SELECT id,tenant_id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew')) {
       const row = byUsername[String(params[0] || '').toLowerCase()];
       return { rows: row ? [{ ...row }] : [] };
     }

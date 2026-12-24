@@ -40,7 +40,7 @@ async function resolveWalletCustomer(req,res){
  const s=readToken(req);
  if(!s){res.status(401).json({success:false,message:"Please sign in to view your account."});return null;}
  if(s.type!=="pppoe"){res.status(400).json({success:false,message:"This service is for PPPoE subscribers."});return null;}
- const q=await db.query("SELECT id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew,package_name,profile,monthly_bill,router_mac FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
+ const q=await db.query("SELECT id,tenant_id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew,package_name,profile,monthly_bill,router_mac FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
  const customer=q.rows[0]||null;
  if(!customer){res.status(404).json({success:false,message:"PPPoE account could not be found."});return null;}
  return {session:s,customer};
@@ -332,7 +332,7 @@ async function createMacResetRequest(req,res){
   if(pending.rows.length)return res.status(409).json({success:false,code:"DUPLICATE_PENDING_REQUEST",message:"You already have a pending MAC reset request. Wait for the admin to review it."});
   let inserted;
   try{
-   inserted=await db.query("INSERT INTO mac_reset_requests (customer_id,note,status) VALUES ($1,$2,'pending') RETURNING id,customer_id,note,status,created_at",[customer.id,note||null]);
+   inserted=await db.query("INSERT INTO mac_reset_requests (customer_id,tenant_id,note,status) VALUES ($1,$3,$2,'pending') RETURNING id,customer_id,note,status,created_at",[customer.id,note||null,customer.tenant_id]);
   }catch(insertError){
    if(insertError&&insertError.code==="23505")return res.status(409).json({success:false,code:"DUPLICATE_PENDING_REQUEST",message:"You already have a pending MAC reset request. Wait for the admin to review it."});
    throw insertError;
@@ -346,7 +346,7 @@ async function listMacResetRequests(req,res){
   const resolved=await resolveWalletCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
-  const result=await db.query("SELECT id,customer_id,note,status,admin_note,reviewed_at,created_at,updated_at FROM mac_reset_requests WHERE customer_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 50",[customer.id]);
+  const result=await db.query("SELECT id,customer_id,note,status,admin_note,reviewed_at,created_at,updated_at FROM mac_reset_requests WHERE customer_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 50",[customer.id,customer.tenant_id]);
   return res.json({success:true,requests:result.rows});
  }catch(e){console.error("[Customer self-care MAC reset requests]",e);return res.status(503).json({success:false,message:"Your MAC reset requests could not be loaded right now."});}
 }
