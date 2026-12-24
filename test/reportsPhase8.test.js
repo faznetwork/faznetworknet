@@ -161,3 +161,28 @@ test('Phase 8-2 UI: client CSV formula neutralization, collection columns, churn
   assert.match(reportsJs, /URL\.createObjectURL\(blob\)/);
   assert.match(reportsJs, /reports-mobile-stack-table/);
 });
+
+test('Phase 8-3: buildUsageAnalyticsQuery supports zone_id/sub_zone_id filtering, zone/sub_zone projection, and GROUP BY', () => {
+  const norm = ctl.normalizeUsageQuery({ type: 'pppoe', zone_id: '5', sub_zone_id: '12' }, 1);
+  assert.equal(norm.zoneId, 5);
+  assert.equal(norm.subZoneId, 12);
+
+  const q = ctl.buildUsageAnalyticsQuery(norm);
+  assert.match(q.sql, /LEFT JOIN zones z ON z\.id=c\.zone_id AND z\.tenant_id=\$1/);
+  assert.match(q.sql, /LEFT JOIN sub_zones sz ON sz\.id=c\.sub_zone_id AND sz\.tenant_id=\$1/);
+  assert.match(q.sql, /c\.zone_id=\$/);
+  assert.match(q.sql, /c\.sub_zone_id=\$/);
+  assert.match(q.sql, /GROUP BY\s+c\.id,\s*p\.name,\s*p\.reseller_id,\s*z\.name,\s*sz\.name,/);
+  assert.ok(q.params.includes(5));
+  assert.ok(q.params.includes(12));
+
+  const shaped = ctl.shapeUsageRow({
+    customer_id: 1, full_name: 'Alice', username: 'alice',
+    zone_id: 5, zone_name: 'North', sub_zone_id: 12, sub_zone_name: 'Sector A'
+  }, 'pppoe');
+  assert.equal(shaped.zone_name, 'North');
+  assert.equal(shaped.sub_zone_name, 'Sector A');
+  const csv = ctl.buildUsageCsv([shaped], 'pppoe');
+  assert.ok(csv.includes('Zone,Sub-Zone'));
+  assert.ok(csv.includes(',North,Sector A,'));
+});

@@ -45,11 +45,12 @@
     margin-bottom: .55rem;
   }
   .reports-mobile-stack-table td {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: .75rem;
-    padding: .25rem 0;
+    display: grid;
+    grid-template-columns: minmax(96px, 42%) minmax(0, 1fr);
+    align-items: start;
+    column-gap: .75rem;
+    row-gap: .15rem;
+    padding: .28rem 0;
     border: 0 !important;
     text-align: right !important;
     word-break: break-word;
@@ -57,11 +58,23 @@
   }
   .reports-mobile-stack-table td::before {
     content: attr(data-label);
+    grid-column: 1;
+    grid-row: 1 / span 6;
     font-size: .72rem;
     font-weight: 600;
     color: #78716c;
     text-align: left;
-    flex-shrink: 0;
+    align-self: start;
+  }
+  .reports-mobile-stack-table td > * {
+    grid-column: 2;
+    justify-self: end;
+    text-align: right;
+    max-width: 100%;
+  }
+  .reports-mobile-stack-table td .progress {
+    width: 120px;
+    max-width: 100%;
   }
   .reports-mobile-stack-table td[colspan] {
     display: block;

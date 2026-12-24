@@ -528,6 +528,10 @@ function normalizeUsageQuery(query={},tenantId){
  const type=clean(query.type).toLowerCase()==="hotspot"?"hotspot":"pppoe";
  const range=resolveUsageRange(query);
  const popId=String(query.popId||'').toLowerCase()==='direct'?'direct':(Number.isSafeInteger(Number(query.popId))&&Number(query.popId)>=1?Number(query.popId):null);
+ const zoneRaw=query.zone_id??query.zoneId;
+ const subZoneRaw=query.sub_zone_id??query.subZoneId;
+ const zoneId=Number.isSafeInteger(Number(zoneRaw))&&Number(zoneRaw)>=1?Number(zoneRaw):null;
+ const subZoneId=Number.isSafeInteger(Number(subZoneRaw))&&Number(subZoneRaw)>=1?Number(subZoneRaw):null;
  const sort=clean(query.sort).toLowerCase()==="asc"?"asc":"desc";
  const format=clean(query.format).toLowerCase()==="csv"?"csv":"json";
  const pageRaw=Number(query.page);
@@ -536,7 +540,7 @@ function normalizeUsageQuery(query={},tenantId){
  const limit=format==="csv"?10000:(Number.isSafeInteger(limitRaw)&&limitRaw>=1?Math.min(limitRaw,200):50);
  const tid=Number(tenantId);
  if(!Number.isSafeInteger(tid)||tid<1)return {type,error:"tenant_id is required."};
- return {type,...range,today:dhakaTodayIso(),popId,search:clean(query.search,120),sort,format,page,limit,tenantId:tid};
+ return {type,...range,today:dhakaTodayIso(),popId,zoneId,subZoneId,search:clean(query.search,120),sort,format,page,limit,tenantId:tid};
 }
 // One grouped query shape per service. tenant_id is bound explicitly on the
 // usage table AND every joined table (customers/vouchers, pops, packages,
@@ -572,6 +576,8 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
   const where=["u.tenant_id=$1","u.usage_date BETWEEN $2::date AND $3::date"];
   if(opts.popId==="direct"){where.push("(c.pop_id IS NULL OR c.pop_id IN (SELECT id FROM public.pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND tenant_id=c.tenant_id))");}
   else if(opts.popId){params.push(opts.popId);where.push("c.pop_id=$"+params.length);}
+  if(opts.zoneId){params.push(opts.zoneId);where.push("c.zone_id=$"+params.length);}
+  if(opts.subZoneId){params.push(opts.subZoneId);where.push("c.sub_zone_id=$"+params.length);}
   if(opts.search){params.push("%"+opts.search.replace(/[%_\\]/g,"\\$&")+"%");where.push("(c.full_name ILIKE $"+params.length+" OR c.username ILIKE $"+params.length+" OR COALESCE(c.phone,'') ILIKE $"+params.length+")");}
   params.push(opts.today||dhakaTodayIso());
   const todayParam="$"+params.length;
@@ -584,7 +590,9 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
   // cycles, no payment row). The lateral aggregate sums the existing
   // daily table from cycle_start to LEAST(today Dhaka, expiry).
   sql=`SELECT c.id AS customer_id, c.full_name, c.username, c.phone, c.package_name, c.profile,
-        c.pop_id, CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name, pkg.plan_name AS package_plan_name, pkg.rate_limit AS package_rate_limit,
+        c.pop_id, CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name,
+        c.zone_id, z.name AS zone_name, c.sub_zone_id, sz.name AS sub_zone_name,
+        pkg.plan_name AS package_plan_name, pkg.rate_limit AS package_rate_limit,
         c.status AS account_status, c.fup_throttled, c.fup_cycle_bytes,
         pkg.fup_enabled, pkg.fup_cap_bytes, pkg.fup_rate_limit, pkg.fup_warn_percent,
         cyc.cycle_start_date, cyc.cycle_end_date, cyc.cycle_start_source,
@@ -598,6 +606,8 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
        FROM customer_usage_daily u
        JOIN customers c ON c.id=u.customer_id AND c.tenant_id=$1
        LEFT JOIN pops p ON p.id=c.pop_id AND p.tenant_id=$1
+       LEFT JOIN zones z ON z.id=c.zone_id AND z.tenant_id=$1
+       LEFT JOIN sub_zones sz ON sz.id=c.sub_zone_id AND sz.tenant_id=$1
        LEFT JOIN LATERAL (SELECT pk.plan_name, pk.rate_limit, pk.fup_enabled, pk.fup_cap_bytes, pk.fup_rate_limit, pk.fup_warn_percent FROM packages pk
                            WHERE pk.tenant_id=$1
                              AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile))
@@ -639,7 +649,7 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
                            WHERE cu.tenant_id=$1 AND cu.customer_id=c.id
                              AND cu.usage_date BETWEEN cyc.cycle_start_date AND cyc.cycle_end_date) cycu ON TRUE
       WHERE ${where.join(" AND ")}
-      GROUP BY c.id, p.name, p.reseller_id, pkg.plan_name, pkg.rate_limit, pkg.fup_enabled, pkg.fup_cap_bytes, pkg.fup_rate_limit, pkg.fup_warn_percent,
+      GROUP BY c.id, p.name, p.reseller_id, z.name, sz.name, pkg.plan_name, pkg.rate_limit, pkg.fup_enabled, pkg.fup_cap_bytes, pkg.fup_rate_limit, pkg.fup_warn_percent,
                cyc.cycle_start_date, cyc.cycle_end_date, cyc.cycle_start_source,
                cycu.cycle_download_bytes, cycu.cycle_upload_bytes, cycu.cycle_total_bytes
       ORDER BY total_bytes ${dir}, c.username ASC`;
@@ -652,7 +662,7 @@ function shapeUsageRow(row,type){
  return {
   ...(type==="hotspot"
    ? {voucher_id:num(row.voucher_id),customer_name:row.customer_name||"",server:row.server||"",mac_address:row.mac_address||"",quota_bytes:num(row.quota_bytes),expires_at:row.expires_at||null}
-   : {customer_id:num(row.customer_id),full_name:row.full_name||"",phone:row.phone||"",package_name:row.package_plan_name||row.package_name||"",profile:row.profile||"",package_rate_limit:row.package_rate_limit||null,fup_enabled:row.fup_enabled===true,fup_cap_bytes:row.fup_cap_bytes==null?null:num(row.fup_cap_bytes),fup_cycle_bytes:num(row.fup_cycle_bytes),fup_percent:row.fup_enabled===true&&num(row.fup_cap_bytes)>0?Math.round(num(row.fup_cycle_bytes)/num(row.fup_cap_bytes)*1000)/10:null,fup_rate_limit:row.fup_rate_limit||null,fup_warn_percent:row.fup_warn_percent==null?80:num(row.fup_warn_percent),fup_throttled:row.fup_throttled===true,cycle_start_date:toIsoDateDhaka(row.cycle_start_date),cycle_end_date:toIsoDateDhaka(row.cycle_end_date),cycle_start_source:row.cycle_start_source||null,cycle_download_bytes:num(row.cycle_download_bytes),cycle_upload_bytes:num(row.cycle_upload_bytes),cycle_total_bytes:num(row.cycle_total_bytes),cycle_total_gb:Math.round(num(row.cycle_total_bytes)/(1024**3)*100)/100}),
+   : {customer_id:num(row.customer_id),full_name:row.full_name||"",phone:row.phone||"",package_name:row.package_plan_name||row.package_name||"",profile:row.profile||"",zone_id:row.zone_id==null?null:num(row.zone_id),zone_name:row.zone_name||null,sub_zone_id:row.sub_zone_id==null?null:num(row.sub_zone_id),sub_zone_name:row.sub_zone_name||null,package_rate_limit:row.package_rate_limit||null,fup_enabled:row.fup_enabled===true,fup_cap_bytes:row.fup_cap_bytes==null?null:num(row.fup_cap_bytes),fup_cycle_bytes:num(row.fup_cycle_bytes),fup_percent:row.fup_enabled===true&&num(row.fup_cap_bytes)>0?Math.round(num(row.fup_cycle_bytes)/num(row.fup_cap_bytes)*1000)/10:null,fup_rate_limit:row.fup_rate_limit||null,fup_warn_percent:row.fup_warn_percent==null?80:num(row.fup_warn_percent),fup_throttled:row.fup_throttled===true,cycle_start_date:toIsoDateDhaka(row.cycle_start_date),cycle_end_date:toIsoDateDhaka(row.cycle_end_date),cycle_start_source:row.cycle_start_source||null,cycle_download_bytes:num(row.cycle_download_bytes),cycle_upload_bytes:num(row.cycle_upload_bytes),cycle_total_bytes:num(row.cycle_total_bytes),cycle_total_gb:Math.round(num(row.cycle_total_bytes)/(1024**3)*100)/100}),
   username:row.username||"",
   ...(type==="hotspot"?{phone:row.phone||"",profile:row.profile||""}:{}),
   pop_id:row.pop_id==null?null:num(row.pop_id),
@@ -688,12 +698,12 @@ function csvCell(v){
 function buildUsageCsv(rows,type){
  const head=type==="hotspot"
   ? ["Username","Customer Name","Phone","Profile","Server","POP","Download Bytes","Upload Bytes","Total Bytes","Quota Bytes","Active Days","Last Usage Date","Online"]
-  : ["Customer ID","Customer Name","Username","Phone","Package","Profile","POP","Download Bytes","Upload Bytes","Total Bytes","Billing Cycle Start","Billing Cycle Through","Cycle Download Bytes","Cycle Upload Bytes","Cycle Total Bytes","Cycle Total GB","FUP Used Bytes","FUP Cap Bytes","FUP Percent","FUP Status","Active Days","Last Usage Date","Online"];
+  : ["Customer ID","Customer Name","Username","Phone","Package","Profile","POP","Zone","Sub-Zone","Download Bytes","Upload Bytes","Total Bytes","Billing Cycle Start","Billing Cycle Through","Cycle Download Bytes","Cycle Upload Bytes","Cycle Total Bytes","Cycle Total GB","FUP Used Bytes","FUP Cap Bytes","FUP Percent","FUP Status","Active Days","Last Usage Date","Online"];
  const lines=[head.join(",")];
  for(const r of rows){
   const cells=type==="hotspot"
    ? [r.username,r.customer_name,r.phone,r.profile,r.server,r.pop_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.quota_bytes,r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"]
-   : [r.customer_id,r.full_name,r.username,r.phone,r.package_name,r.profile,r.pop_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.cycle_start_date||"",r.cycle_end_date||"",r.cycle_download_bytes??"",r.cycle_upload_bytes??"",r.cycle_total_bytes??"",r.cycle_total_gb??"",r.fup_enabled?r.fup_cycle_bytes:"",r.fup_enabled?r.fup_cap_bytes:"",r.fup_percent==null?"":r.fup_percent,r.fup_throttled?"Throttled (FUP)":(r.fup_enabled?"FUP on":""),r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"];
+   : [r.customer_id,r.full_name,r.username,r.phone,r.package_name,r.profile,r.pop_name||"",r.zone_name||"",r.sub_zone_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.cycle_start_date||"",r.cycle_end_date||"",r.cycle_download_bytes??"",r.cycle_upload_bytes??"",r.cycle_total_bytes??"",r.cycle_total_gb??"",r.fup_enabled?r.fup_cycle_bytes:"",r.fup_enabled?r.fup_cap_bytes:"",r.fup_percent==null?"":r.fup_percent,r.fup_throttled?"Throttled (FUP)":(r.fup_enabled?"FUP on":""),r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"];
   lines.push(cells.map(csvCell).join(","));
  }
  return lines.join("\r\n")+"\r\n";
@@ -796,7 +806,7 @@ async function usageAnalytics(req,res){
   return res.json({
    success:true,type:opts.type,period:opts.period,live_status_source:liveStatusSource,
    range:{startDate:opts.startDate,endDate:opts.endDate},
-   filters:{popId:opts.popId,search:opts.search,sort:opts.sort},
+   filters:{popId:opts.popId,zoneId:opts.zoneId,subZoneId:opts.subZoneId,search:opts.search,sort:opts.sort},
    summary,rows,
    pagination:{page:opts.page,limit:opts.limit,total_rows:allRows.length,total_pages:Math.max(1,Math.ceil(allRows.length/opts.limit))},
    pops

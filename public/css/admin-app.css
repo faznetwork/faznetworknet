@@ -376,9 +376,13 @@
             padding-right: 2.25rem;
             min-height: 38px;
             line-height: 1.4;
-            appearance: none;
-            -webkit-appearance: none;
-            -moz-appearance: none;
+            appearance: none !important;
+            -webkit-appearance: none !important;
+            -moz-appearance: none !important;
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%2357534e' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
+            background-repeat: no-repeat !important;
+            background-position: right .65rem center !important;
+            background-size: 14px 10px !important;
         }
         .form-select.form-select-sm {
             padding: .25rem 2rem .25rem .6rem;
@@ -1411,11 +1415,12 @@
     margin-bottom: .55rem;
   }
   .reports-mobile-stack-table td {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: .75rem;
-    padding: .25rem 0;
+    display: grid;
+    grid-template-columns: minmax(96px, 42%) minmax(0, 1fr);
+    align-items: start;
+    column-gap: .75rem;
+    row-gap: .15rem;
+    padding: .28rem 0;
     border: 0 !important;
     text-align: right !important;
     word-break: break-word;
@@ -1423,11 +1428,23 @@
   }
   .reports-mobile-stack-table td::before {
     content: attr(data-label);
+    grid-column: 1;
+    grid-row: 1 / span 6;
     font-size: .72rem;
     font-weight: 600;
     color: #78716c;
     text-align: left;
-    flex-shrink: 0;
+    align-self: start;
+  }
+  .reports-mobile-stack-table td > * {
+    grid-column: 2;
+    justify-self: end;
+    text-align: right;
+    max-width: 100%;
+  }
+  .reports-mobile-stack-table td .progress {
+    width: 120px;
+    max-width: 100%;
   }
   .reports-mobile-stack-table td[colspan] {
     display: block;

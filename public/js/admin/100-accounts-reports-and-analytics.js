@@ -502,8 +502,8 @@
             const state = {
                 type: initialType === 'hotspot' ? 'hotspot' : 'pppoe',
                 period: 'today', startDate: '', endDate: '',
-                popId: '', search: '', sort: 'desc', page: 1, limit: 50,
-                pops: [], maxTotal: 0
+                popId: '', zoneId: '', subZoneId: '', search: '', sort: 'desc', page: 1, limit: 50,
+                pops: [], zones: [], maxTotal: 0
             };
             const fmtBytes = (value) => {
                 let bytes = Number(value || 0);
@@ -541,9 +541,11 @@
                     <button type="button" class="btn btn-sm btn-success" id="uaCustomApply">${esc(tr('apply', 'Apply'))}</button>
                   </div>
                   <div class="ms-md-auto d-flex flex-wrap gap-2">
-                    <input type="search" class="form-control form-control-sm" id="uaSearch" style="min-width:210px" placeholder="${esc(tr('usage_search_placeholder', 'Search name, username or phone'))}" aria-label="${esc(tr('search', 'Search'))}">
-                    <select class="form-select form-select-sm" id="uaPopFilter" style="min-width:150px" aria-label="POP"><option value="">${esc(tr('usage_all_pops', 'All POPs'))}</option><option value="direct">Direct Only</option></select>
-                    <select class="form-select form-select-sm" id="uaSort" style="min-width:140px" aria-label="Sort">
+                    <input type="search" class="form-control form-control-sm" id="uaSearch" style="min-width:200px" placeholder="${esc(tr('usage_search_placeholder', 'Search name, username or phone'))}" aria-label="${esc(tr('search', 'Search'))}">
+                    <select class="form-select form-select-sm" id="uaPopFilter" style="min-width:130px" aria-label="POP"><option value="">${esc(tr('usage_all_pops', 'All POPs'))}</option><option value="direct">Direct Only</option></select>
+                    <select class="form-select form-select-sm" id="uaZoneFilter" style="min-width:130px" aria-label="Zone"><option value="">All Zones</option></select>
+                    <select class="form-select form-select-sm" id="uaSubZoneFilter" style="min-width:140px" aria-label="Sub-Zone"><option value="">All Sub-Zones</option></select>
+                    <select class="form-select form-select-sm" id="uaSort" style="min-width:130px" aria-label="Sort">
                       <option value="desc">${esc(tr('usage_sort_highest', 'Highest first'))}</option>
                       <option value="asc">${esc(tr('usage_sort_lowest', 'Lowest first'))}</option>
                     </select>
@@ -571,15 +573,32 @@
                 const p = new URLSearchParams({ type: state.type, period: state.period, sort: state.sort });
                 if (state.period === 'custom') { p.set('startDate', state.startDate); p.set('endDate', state.endDate); }
                 if (state.popId) p.set('popId', state.popId);
+                if (state.type === 'pppoe') {
+                    if (state.zoneId) p.set('zone_id', state.zoneId);
+                    if (state.subZoneId) p.set('sub_zone_id', state.subZoneId);
+                }
                 if (state.search) p.set('search', state.search);
                 Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
                 return p;
+            };
+            const syncSubZones = () => {
+                const szSel = document.getElementById('uaSubZoneFilter');
+                if (!szSel) return;
+                const zone = (state.zones || []).find(z => String(z.id) === String(state.zoneId));
+                const list = (zone && Array.isArray(zone.sub_zones) ? zone.sub_zones : []).filter(s => s.is_active !== false);
+                szSel.innerHTML = '<option value="">All Sub-Zones</option>' + list.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+                szSel.value = list.some(s => String(s.id) === String(state.subZoneId)) ? String(state.subZoneId) : '';
+                state.subZoneId = szSel.value;
             };
             const syncControls = () => {
                 const pppoeTab = document.getElementById('uaTabPppoe');
                 const hotspotTab = document.getElementById('uaTabHotspot');
                 if (pppoeTab) { pppoeTab.className = 'btn btn-sm ' + (state.type === 'pppoe' ? 'btn-success' : 'btn-outline-success'); pppoeTab.setAttribute('aria-selected', state.type === 'pppoe' ? 'true' : 'false'); }
                 if (hotspotTab) { hotspotTab.className = 'btn btn-sm ' + (state.type === 'hotspot' ? 'btn-success' : 'btn-outline-success'); hotspotTab.setAttribute('aria-selected', state.type === 'hotspot' ? 'true' : 'false'); }
+                const zEl = document.getElementById('uaZoneFilter');
+                const szEl = document.getElementById('uaSubZoneFilter');
+                if (zEl) zEl.classList.toggle('d-none', state.type !== 'pppoe');
+                if (szEl) szEl.classList.toggle('d-none', state.type !== 'pppoe');
                 document.querySelectorAll('[data-ua-period]').forEach(btn => {
                     const active = btn.dataset.uaPeriod === state.period;
                     btn.classList.toggle('btn-success', active);
@@ -609,12 +628,13 @@
                 const head = document.getElementById('uaTableHead');
                 const body = document.getElementById('uaTableBody');
                 const quotaHead = state.type === 'hotspot' ? `<th class="text-end">${esc(tr('usage_quota', 'Quota / Limit'))}</th>` : '';
+                const zoneHead = state.type === 'pppoe' ? `<th>Zone / Sub-Zone</th>` : '';
                 const fupHead = state.type === 'pppoe' ? `<th>${esc(tr('fup_status', 'FUP Status'))}</th>` : '';
                 const cycleHead = state.type === 'pppoe' ? `<th class="text-end" style="min-width:150px">${esc(tr('usage_billing_cycle', 'Billing Cycle Usage'))}</th>` : '';
-                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th><th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th style="min-width:170px">${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}${cycleHead}${fupHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
+                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th>${zoneHead}<th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th style="min-width:170px">${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}${cycleHead}${fupHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
                 if (body) {
                     if (!rows.length) {
-                        body.innerHTML = `<tr><td colspan="${state.type === 'pppoe' ? 9 : 8}" class="text-center text-muted py-4">${esc(tr('usage_no_data', 'No usage recorded for this period.'))}</td></tr>`;
+                        body.innerHTML = `<tr><td colspan="${state.type === 'pppoe' ? 10 : 8}" class="text-center text-muted py-4">${esc(tr('usage_no_data', 'No usage recorded for this period.'))}</td></tr>`;
                     } else {
                         body.innerHTML = rows.map((row, index) => {
                             const name = row.full_name || row.customer_name || row.username || '—';
@@ -622,24 +642,28 @@
                                 ? `<a href="/admin/customers/${encodeURIComponent(row.customer_id)}" class="fw-semibold text-decoration-none">${esc(name)}</a>`
                                 : `<span class="fw-semibold">${esc(name)}</span>`;
                             const pct = state.maxTotal > 0 ? Math.max(2, Math.round(Number(row.total_bytes || 0) / state.maxTotal * 100)) : 0;
+                            const zoneLabel = [row.zone_name, row.sub_zone_name].filter(Boolean).join(' · ') || '—';
+                            const zoneCell = state.type === 'pppoe' ? `<td data-label="Zone / Sub-Zone" class="small">${esc(zoneLabel)}</td>` : '';
                             const quotaCell = state.type === 'hotspot'
-                                ? `<td class="text-end">${Number(row.quota_bytes || 0) > 0 ? esc(fmtBytes(row.quota_bytes)) : esc(tr('usage_unlimited', 'Unlimited'))}</td>` : '';
+                                ? `<td data-label="${esc(tr('usage_quota', 'Quota / Limit'))}" class="text-end">${Number(row.quota_bytes || 0) > 0 ? esc(fmtBytes(row.quota_bytes)) : esc(tr('usage_unlimited', 'Unlimited'))}</td>` : '';
+                            const fupLabel = esc(tr('fup_status', 'FUP Status'));
                             const fupCell = state.type === 'pppoe'
                                 ? (row.fup_throttled
-                                    ? `<td><span class="badge text-bg-danger">${esc(tr('fup_throttled_badge', 'Throttled (FUP)'))}</span><div class="small text-muted mt-1">${esc(fmtBytes(row.fup_cycle_bytes))} / ${esc(fmtBytes(row.fup_cap_bytes))}</div></td>`
+                                    ? `<td data-label="${fupLabel}"><span class="badge text-bg-danger">${esc(tr('fup_throttled_badge', 'Throttled (FUP)'))}</span><div class="small text-muted mt-1">${esc(fmtBytes(row.fup_cycle_bytes))} / ${esc(fmtBytes(row.fup_cap_bytes))}</div></td>`
                                     : (row.fup_enabled
-                                        ? `<td><span class="badge text-bg-light border">${esc(tr('fup_on', 'FUP on'))} ${esc(String(row.fup_percent ?? 0))}%</span><div class="progress mt-1" style="height:5px"><div class="progress-bar ${Number(row.fup_percent||0)>=Number(row.fup_warn_percent||80)?'bg-warning':'bg-success'}" style="width:${Math.min(100,Number(row.fup_percent||0))}%"></div></div></td>`
-                                        : `<td class="text-muted">—</td>`))
+                                        ? `<td data-label="${fupLabel}"><span class="badge text-bg-light border">${esc(tr('fup_on', 'FUP on'))} ${esc(String(row.fup_percent ?? 0))}%</span><div class="progress mt-1" style="height:5px"><div class="progress-bar ${Number(row.fup_percent||0)>=Number(row.fup_warn_percent||80)?'bg-warning':'bg-success'}" style="width:${Math.min(100,Number(row.fup_percent||0))}%"></div></div></td>`
+                                        : `<td data-label="${fupLabel}" class="text-muted">—</td>`))
                                 : '';
                             const cycleCell = state.type === 'pppoe'
-                                ? `<td class="text-end"><div class="fw-semibold">${esc(fmtBytes(row.cycle_total_bytes))}</div><div class="small text-muted mt-1">${esc(row.cycle_start_date || '—')} → ${esc(row.cycle_end_date || '—')}</div></td>` : '';
+                                ? `<td data-label="${esc(tr('usage_billing_cycle', 'Billing Cycle Usage'))}" class="text-end"><div class="fw-semibold">${esc(fmtBytes(row.cycle_total_bytes))}</div><div class="small text-muted mt-1">${esc(row.cycle_start_date || '—')} → ${esc(row.cycle_end_date || '—')}</div></td>` : '';
                             const onlineBadge = row.is_online
                                 ? `<span class="badge text-bg-success">${esc(tr('online', 'Online'))}</span>`
                                 : `<span class="badge text-bg-secondary">${esc(tr('offline', 'Offline'))}</span>`;
                             return `<tr>
-                              <td data-label="#" class="text-muted">${(state.page - 1) * state.limit + index + 1}</td>
+                              <td data-label="Rank" class="text-muted">${(state.page - 1) * state.limit + index + 1}</td>
                               <td data-label="${esc(tr('customer', 'Customer'))}">${nameCell}<div class="small text-muted">${esc(row.username || '')}${row.phone ? ' · ' + esc(row.phone) : ''}</div></td>
                               <td data-label="POP / ${esc(tr('package', 'Package'))}"><span class="badge text-bg-light border">${esc(row.pop_name || '—')}</span><div class="small text-muted mt-1">${esc(row.package_name || row.profile || '')}</div></td>
+                              ${zoneCell}
                               <td data-label="${esc(tr('usage_download', 'Download'))}" class="text-end">${esc(fmtBytes(row.download_bytes))}</td>
                               <td data-label="${esc(tr('usage_upload', 'Upload'))}" class="text-end">${esc(fmtBytes(row.upload_bytes))}</td>
                               <td data-label="${esc(tr('usage_total_used', 'Total Used'))}"><div class="fw-semibold">${esc(fmtBytes(row.total_bytes))}</div><div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width:${pct}%"></div></div></td>
@@ -707,6 +731,8 @@
                 searchTimer = window.setTimeout(() => { state.search = event.target.value.trim(); state.page = 1; void loadData(); }, 350);
             });
             document.getElementById('uaPopFilter')?.addEventListener('change', (event) => { state.popId = event.target.value; state.page = 1; void loadData(); });
+            document.getElementById('uaZoneFilter')?.addEventListener('change', (event) => { state.zoneId = event.target.value; state.subZoneId = ''; syncSubZones(); state.page = 1; void loadData(); });
+            document.getElementById('uaSubZoneFilter')?.addEventListener('change', (event) => { state.subZoneId = event.target.value; state.page = 1; void loadData(); });
             document.getElementById('uaSort')?.addEventListener('change', (event) => { state.sort = event.target.value; state.page = 1; void loadData(); });
             document.getElementById('uaPrevPage')?.addEventListener('click', () => { if (state.page > 1) { state.page--; void loadData(); } });
             document.getElementById('uaNextPage')?.addEventListener('click', () => { state.page++; void loadData(); });
@@ -749,5 +775,14 @@
                 }
             });
             if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
+            void jsonFetch('/api/zones').then(zr => {
+                state.zones = (Array.isArray(zr?.zones) ? zr.zones : []).filter(z => z.is_active !== false);
+                const zSel = document.getElementById('uaZoneFilter');
+                if (zSel) {
+                    zSel.innerHTML = '<option value="">All Zones</option>' + state.zones.map(z => `<option value="${esc(z.id)}">${esc(z.name)}</option>`).join('');
+                    zSel.value = state.zoneId;
+                }
+                syncSubZones();
+            }).catch(() => {});
             await loadData();
         };
