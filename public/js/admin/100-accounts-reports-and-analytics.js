@@ -63,6 +63,50 @@
                 if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
                 return n + ' B';
             };
+            /* Legacy reports-mobile-stack-table replaced on <=768px by .rep-mobile-cards */
+            const fmtBytesPartsIpdr = (b) => {
+                const n = Number(b || 0);
+                if (!Number.isFinite(n) || n <= 0) return { num: '0', unit: 'B', text: '0 B' };
+                if (n >= 1024 ** 4) { const v = (n / (1024 ** 4)).toFixed(2); return { num: v, unit: 'TB', text: v + ' TB' }; }
+                if (n >= 1024 ** 3) { const v = (n / (1024 ** 3)).toFixed(2); return { num: v, unit: 'GB', text: v + ' GB' }; }
+                if (n >= 1024 ** 2) { const v = (n / (1024 ** 2)).toFixed(1); return { num: v, unit: 'MB', text: v + ' MB' }; }
+                if (n >= 1024) { const v = (n / 1024).toFixed(1); return { num: v, unit: 'KB', text: v + ' KB' }; }
+                return { num: String(Math.round(n)), unit: 'B', text: Math.round(n) + ' B' };
+            };
+            const buildRepDonutHtml = (valA, valB, centerNum, centerUnit, lblA, txtA, lblB, txtB) => {
+                const a = Math.max(0, Number(valA || 0));
+                const b = Math.max(0, Number(valB || 0));
+                const sum = a + b;
+                let arcs = '';
+                if (sum > 0) {
+                    const aP = Math.round((a / sum) * 10000) / 10;
+                    const bP = Math.max(0, Math.round((1000 - aP) * 10) / 10);
+                    if (a > 0 && aP > 0) arcs += `<circle class="rep-ring-a" cx="56" cy="56" r="45" pathLength="1000" fill="none" stroke-width="10" stroke-dasharray="${aP} 1000" stroke-dashoffset="0" transform="rotate(-90 56 56)"></circle>`;
+                    if (b > 0 && bP > 0) arcs += `<circle class="rep-ring-b" cx="56" cy="56" r="45" pathLength="1000" fill="none" stroke-width="10" stroke-dasharray="${bP} 1000" stroke-dashoffset="-${aP}" transform="rotate(-90 56 56)"></circle>`;
+                }
+                return `<div class="rep-inset-box rep-inset-donut">
+                  <div class="rep-donut-wrap">
+                    <svg class="rep-donut-svg" viewBox="0 0 112 112" width="112" height="112" role="img" aria-label="${esc(centerNum + ' ' + centerUnit)}">
+                      <circle class="rep-ring-track" cx="56" cy="56" r="45" fill="none" stroke-width="10"></circle>
+                      ${arcs}
+                    </svg>
+                    <div class="rep-donut-center">
+                      <div class="rep-donut-num">${esc(centerNum)}</div>
+                      <div class="rep-donut-unit">${esc(centerUnit)}</div>
+                    </div>
+                  </div>
+                  <div class="rep-donut-legend">
+                    <div class="rep-legend-item">
+                      <div class="rep-legend-label"><span class="rep-dot rep-dot-a"></span><span>${esc(lblA)}</span></div>
+                      <div class="rep-legend-val">${esc(txtA)}</div>
+                    </div>
+                    <div class="rep-legend-item">
+                      <div class="rep-legend-label"><span class="rep-dot rep-dot-b"></span><span>${esc(lblB)}</span></div>
+                      <div class="rep-legend-val">${esc(txtB)}</div>
+                    </div>
+                  </div>
+                </div>`;
+            };
             const fmtTime = (v) => v ? new Date(v).toLocaleString() : '—';
             let currentTab = 'ipdr';
             let currentPage = 1;
@@ -101,13 +145,14 @@
                     </div>
                   </form>
                 </div></div>
-                <div class="card border-0 shadow-sm"><div class="table-responsive">
-                  <table class="table table-sm table-hover align-middle mb-0 reports-mobile-stack-table">
+                <div class="card border-0 shadow-sm rep-results-shell"><div class="table-responsive rep-desktop-table-wrap">
+                  <table class="table table-sm table-hover align-middle mb-0">
                     <thead class="table-light"><tr><th>Service</th><th>Username / Customer</th><th>Framed IP</th><th>MAC (Calling Station)</th><th>Status</th><th>Started</th><th>Ended / Last Seen</th><th>Data (↓ / ↑)</th></tr></thead>
                     <tbody id="ipdrRowsBody"><tr><td colspan="8" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading IPDR sessions…</td></tr></tbody>
                   </table>
                 </div>
-                <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+                <div id="ipdrMobileCards" class="rep-mobile-cards"><div class="rep-mcard rep-mcard-state"><span class="spinner-border spinner-border-sm me-2"></span>Loading IPDR sessions…</div></div>
+                <div class="card-footer bg-white d-flex justify-content-between align-items-center rep-pagination-bar">
                   <span class="small text-muted" id="ipdrPageInfo">—</span>
                   <div class="btn-group btn-group-sm">
                     <button type="button" class="btn btn-outline-secondary" id="ipdrPrevBtn" disabled>Previous</button>
@@ -129,8 +174,8 @@
                 </div></div>
                 <div class="row g-3 mb-3" id="btrcServiceCards"></div>
                 <div class="row g-3">
-                  <div class="col-lg-7"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Package / Bandwidth Tier</div><div class="table-responsive"><table class="table table-sm align-middle mb-0 reports-mobile-stack-table"><thead class="table-light"><tr><th>Package</th><th>Speed / Rate</th><th>Price</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcPackageBody"></tbody></table></div></div></div>
-                  <div class="col-lg-5"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Area / Zone</div><div class="table-responsive"><table class="table table-sm align-middle mb-0 reports-mobile-stack-table"><thead class="table-light"><tr><th>Area / Zone</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcAreaBody"></tbody></table></div></div></div>
+                  <div class="col-lg-7"><div class="card border-0 shadow-sm h-100 rep-results-shell"><div class="card-header bg-white fw-bold small">Subscribers by Package / Bandwidth Tier</div><div class="table-responsive rep-desktop-table-wrap"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>Package</th><th>Speed / Rate</th><th>Price</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcPackageBody"></tbody></table></div><div id="btrcPackageMobileCards" class="rep-mobile-cards"></div></div></div>
+                  <div class="col-lg-5"><div class="card border-0 shadow-sm h-100 rep-results-shell"><div class="card-header bg-white fw-bold small">Subscribers by Area / Zone</div><div class="table-responsive rep-desktop-table-wrap"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>Area / Zone</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcAreaBody"></tbody></table></div><div id="btrcAreaMobileCards" class="rep-mobile-cards"></div></div></div>
                 </div>
               </div>
             </section>`;
@@ -215,10 +260,12 @@
                 params.set('page', String(page));
                 params.set('limit', '50');
                 const body = document.getElementById('ipdrRowsBody');
+                const ipdrMob = document.getElementById('ipdrMobileCards');
                 const metaEl = document.getElementById('ipdrMetaSummary');
                 setBtnLoading(triggerBtn, true, loadingLabel);
                 if (metaEl) metaEl.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>${esc(loadingLabel)}`;
                 if (body) body.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>${esc(loadingLabel)}</td></tr>`;
+                if (ipdrMob) ipdrMob.innerHTML = `<div class="rep-mcard rep-mcard-state"><span class="spinner-border spinner-border-sm me-2"></span>${esc(loadingLabel)}</div>`;
                 try {
                     const res = await jsonFetch('/api/reports/ipdr?' + params.toString());
                     if (!res || res.success === false) throw new Error(res?.message || 'Unable to load IPDR logs');
@@ -231,6 +278,7 @@
                     document.getElementById('ipdrNextBtn').disabled = pg.page >= pg.totalPages;
                     if (!rows.length) {
                         body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No IPDR session logs match these filters yet.</td></tr>';
+                        if (ipdrMob) ipdrMob.innerHTML = '<div class="rep-mcard rep-mcard-state">No IPDR session logs match these filters yet.</div>';
                         return;
                     }
                     body.innerHTML = rows.map(r => `<tr>
@@ -243,11 +291,53 @@
                       <td data-label="Ended / Last Seen" class="small">${esc(fmtTime(r.ended_at || r.last_seen_at))}</td>
                       <td data-label="Data (↓ / ↑)" class="small">↓ ${esc(fmtBytes(r.rx_bytes))} · ↑ ${esc(fmtBytes(r.tx_bytes))}</td>
                     </tr>`).join('');
+                    if (ipdrMob) {
+                        ipdrMob.innerHTML = rows.map((r, idx) => {
+                            const rank = (pg.page - 1) * (pg.limit || 50) + idx + 1;
+                            const svc = String(r.service_type || 'pppoe').toUpperCase();
+                            const isAct = String(r.status || '').toLowerCase() === 'active';
+                            const pill = isAct
+                                ? '<span class="rep-pill rep-pill-pos">Active</span>'
+                                : '<span class="rep-pill rep-pill-neg">Closed</span>';
+                            const rx = Math.max(0, Number(r.rx_bytes || 0));
+                            const tx = Math.max(0, Number(r.tx_bytes || 0));
+                            const totParts = fmtBytesPartsIpdr(Number(r.total_bytes || (rx + tx)));
+                            const titleHtml = r.customer_id
+                                ? `<a href="/admin/customers/${encodeURIComponent(r.customer_id)}" class="rep-mcard-title">${esc(r.customer_name || r.username || 'Not set')}</a>`
+                                : `<span class="rep-mcard-title">${esc(r.customer_name || r.username || 'Not set')}</span>`;
+                            const subLine = `${svc} · ID ${r.username || 'Not set'}`;
+                            const rawPhone = String(r.customer_phone || '').trim();
+                            const telHref = rawPhone.replace(/[^+\d]/g, '');
+                            const callBtn = (rawPhone && telHref)
+                                ? `<a href="tel:${esc(telHref)}" class="rep-call-btn">Call ${esc(rawPhone)}</a>`
+                                : '';
+                            return `<article class="rep-mcard">
+                              <div class="rep-mcard-head">
+                                <div class="rep-mcard-idwrap">
+                                  <div class="rep-rank-badge">${rank}</div>
+                                  <div class="rep-mcard-titles">${titleHtml}<div class="rep-mcard-sub">${esc(subLine)}</div></div>
+                                </div>
+                                ${pill}
+                              </div>
+                              ${buildRepDonutHtml(rx, tx, totParts.num, totParts.unit + ' total', 'Download', fmtBytes(rx), 'Upload', fmtBytes(tx))}
+                              <div class="rep-spec-list">
+                                <div class="rep-spec-row"><span class="rep-spec-k">Public / NAS IP</span><span class="rep-spec-v">${esc(r.nas_ip || 'Not set')}</span></div>
+                                <div class="rep-spec-row"><span class="rep-spec-k">Private / Framed IP</span><span class="rep-spec-v">${esc(r.framed_ip || 'Not set')}</span></div>
+                                <div class="rep-spec-row"><span class="rep-spec-k">MAC Address</span><span class="rep-spec-v">${esc(r.calling_station_id || 'Not set')}</span></div>
+                                <div class="rep-spec-row"><span class="rep-spec-k">Package</span><span class="rep-spec-v">${esc(r.package_name || 'Not set')}</span></div>
+                                <div class="rep-spec-row"><span class="rep-spec-k">Start Time</span><span class="rep-spec-v">${esc(r.started_at ? fmtTime(r.started_at) : 'Not set')}</span></div>
+                                <div class="rep-spec-row"><span class="rep-spec-k">Stop / Last Seen</span><span class="rep-spec-v">${esc((r.ended_at || r.last_seen_at) ? fmtTime(r.ended_at || r.last_seen_at) : 'Not set')}</span></div>
+                              </div>
+                              ${callBtn}
+                            </article>`;
+                        }).join('');
+                    }
                 } catch (err) {
                     const errMsg = err?.message || 'Failed to load IPDR logs';
                     showIpdrError(errMsg);
                     if (metaEl) metaEl.textContent = `Error at ${nowClock()}: ${errMsg}`;
                     if (body) body.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-3">${esc(errMsg)}</td></tr>`;
+                    if (ipdrMob) ipdrMob.innerHTML = `<div class="rep-mcard rep-mcard-state text-danger">${esc(errMsg)}</div>`;
                 } finally {
                     setBtnLoading(triggerBtn, false);
                 }
@@ -258,10 +348,14 @@
                 const subEl = document.getElementById('btrcOrgSub');
                 const pkgBody = document.getElementById('btrcPackageBody');
                 const areaBody = document.getElementById('btrcAreaBody');
+                const pkgMob = document.getElementById('btrcPackageMobileCards');
+                const areaMob = document.getElementById('btrcAreaMobileCards');
                 setBtnLoading(triggerBtn, true, 'Refreshing…');
                 if (subEl) subEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Refreshing BTRC summary…';
                 if (pkgBody && !pkgBody.children.length) pkgBody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</td></tr>';
                 if (areaBody && !areaBody.children.length) areaBody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</td></tr>';
+                if (pkgMob && !pkgMob.children.length) pkgMob.innerHTML = '<div class="rep-mcard rep-mcard-state"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>';
+                if (areaMob && !areaMob.children.length) areaMob.innerHTML = '<div class="rep-mcard rep-mcard-state"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>';
                 try {
                     const res = await jsonFetch('/api/reports/btrc-summary');
                     if (!res || res.success === false) throw new Error(res?.message || 'Unable to load BTRC summary');
@@ -270,12 +364,69 @@
                     document.getElementById('btrcOrgTitle').textContent = `${m.companyName || ''} — BTRC Compliance Summary`;
                     if (subEl) subEl.textContent = `Updated at ${nowClock()} · License: ${m.btrcLicense || 'Not set in Brand Identity'} · IPDR Archived Sessions: ${s.ipdrStats?.total_sessions || 0} (${s.ipdrStats?.active_sessions || 0} active)`;
                     document.getElementById('btrcServiceCards').innerHTML = (s.byService || []).map(row => `<div class="col-md-6"><div class="card border-0 shadow-sm"><div class="card-body d-flex justify-content-between align-items-center"><div><div class="small text-muted fw-semibold">${esc(row.service_type)} SUBSCRIBERS</div><div class="fs-3 fw-bold">${esc(row.total)}</div><div class="small"><span class="text-success fw-semibold">${esc(row.active)} Active</span> · <span class="text-danger">${esc(row.expired)} Expired</span></div></div><i class="bi ${row.service_type === 'PPPoE' ? 'bi-ethernet' : 'bi-wifi'} fs-1 text-success opacity-50"></i></div></div></div>`).join('');
-                    pkgBody.innerHTML = (s.byPackage || []).length
-                        ? s.byPackage.map(p => `<tr><td data-label="Package" class="fw-semibold">${esc(p.package_name)}</td><td data-label="Speed / Rate" class="small text-muted">${esc(p.rate_limit || '—')}</td><td data-label="Price" class="small">${p.price != null ? '৳' + esc(p.price) : '—'}</td><td data-label="Total" class="text-end fw-semibold">${esc(p.total)}</td><td data-label="Active" class="text-end text-success">${esc(p.active)}</td><td data-label="Expired" class="text-end text-danger">${esc(p.expired)}</td></tr>`).join('')
+                    const pkgList = s.byPackage || [];
+                    const grandPkgTotal = pkgList.reduce((acc, p) => acc + Number(p.total || 0), 0);
+                    pkgBody.innerHTML = pkgList.length
+                        ? pkgList.map(p => `<tr><td data-label="Package" class="fw-semibold">${esc(p.package_name)}</td><td data-label="Speed / Rate" class="small text-muted">${esc(p.rate_limit || '—')}</td><td data-label="Price" class="small">${p.price != null ? '৳' + esc(p.price) : '—'}</td><td data-label="Total" class="text-end fw-semibold">${esc(p.total)}</td><td data-label="Active" class="text-end text-success">${esc(p.active)}</td><td data-label="Expired" class="text-end text-danger">${esc(p.expired)}</td></tr>`).join('')
                         : '<tr><td colspan="6" class="text-center text-muted py-3">No subscriber package data.</td></tr>';
-                    areaBody.innerHTML = (s.byArea || []).length
-                        ? s.byArea.map(a => `<tr><td data-label="Area / Zone" class="fw-semibold">${esc(a.area_zone)}</td><td data-label="Total" class="text-end fw-semibold">${esc(a.total)}</td><td data-label="Active" class="text-end text-success">${esc(a.active)}</td><td data-label="Expired" class="text-end text-danger">${esc(a.expired)}</td></tr>`).join('')
+                    if (pkgMob) {
+                        pkgMob.innerHTML = pkgList.length
+                            ? pkgList.map((p, idx) => {
+                                const tot = Number(p.total || 0);
+                                const act = Number(p.active || 0);
+                                const exp = Number(p.expired || 0);
+                                const sharePct = grandPkgTotal > 0 ? (Math.round((tot / grandPkgTotal) * 1000) / 10) + '%' : '0%';
+                                const priceNum = p.price != null ? Number(p.price) : null;
+                                const estRev = priceNum != null ? ('৳' + Math.round(priceNum * act).toLocaleString('en-BD')) : 'Not set';
+                                return `<article class="rep-mcard">
+                                  <div class="rep-mcard-head">
+                                    <div class="rep-mcard-idwrap">
+                                      <div class="rep-rank-badge">${idx + 1}</div>
+                                      <div class="rep-mcard-titles"><span class="rep-mcard-title">${esc(p.package_name || 'Unassigned')}</span><div class="rep-mcard-sub">${esc(p.rate_limit || 'Bandwidth not set')}</div></div>
+                                    </div>
+                                    <span class="rep-pill rep-pill-pos">${act} Active</span>
+                                  </div>
+                                  ${buildRepDonutHtml(exp, act, String(tot), 'Subscribers', 'Expired', String(exp), 'Active', String(act))}
+                                  <div class="rep-spec-list">
+                                    <div class="rep-spec-row"><span class="rep-spec-k">Monthly Rate</span><span class="rep-spec-v">${priceNum != null ? '৳' + esc(p.price) : 'Not set'}</span></div>
+                                    <div class="rep-spec-row"><span class="rep-spec-k">Est. Active Revenue</span><span class="rep-spec-v">${esc(estRev)}</span></div>
+                                    <div class="rep-spec-row"><span class="rep-spec-k">Share %</span><span class="rep-spec-v">${esc(sharePct)}</span></div>
+                                    <div class="rep-spec-row"><span class="rep-spec-k">Total Subscribers</span><span class="rep-spec-v">${tot}</span></div>
+                                  </div>
+                                </article>`;
+                            }).join('')
+                            : '<div class="rep-mcard rep-mcard-state">No subscriber package data.</div>';
+                    }
+                    const areaList = s.byArea || [];
+                    const grandAreaTotal = areaList.reduce((acc, a) => acc + Number(a.total || 0), 0);
+                    areaBody.innerHTML = areaList.length
+                        ? areaList.map(a => `<tr><td data-label="Area / Zone" class="fw-semibold">${esc(a.area_zone)}</td><td data-label="Total" class="text-end fw-semibold">${esc(a.total)}</td><td data-label="Active" class="text-end text-success">${esc(a.active)}</td><td data-label="Expired" class="text-end text-danger">${esc(a.expired)}</td></tr>`).join('')
                         : '<tr><td colspan="4" class="text-center text-muted py-3">No area data.</td></tr>';
+                    if (areaMob) {
+                        areaMob.innerHTML = areaList.length
+                            ? areaList.map((a, idx) => {
+                                const tot = Number(a.total || 0);
+                                const act = Number(a.active || 0);
+                                const exp = Number(a.expired || 0);
+                                const sharePct = grandAreaTotal > 0 ? (Math.round((tot / grandAreaTotal) * 1000) / 10) + '%' : '0%';
+                                return `<article class="rep-mcard">
+                                  <div class="rep-mcard-head">
+                                    <div class="rep-mcard-idwrap">
+                                      <div class="rep-rank-badge">${idx + 1}</div>
+                                      <div class="rep-mcard-titles"><span class="rep-mcard-title">${esc(a.area_zone || 'Unspecified Area')}</span><div class="rep-mcard-sub">${esc(sharePct)} of total base</div></div>
+                                    </div>
+                                    <span class="rep-pill rep-pill-pos">${act} Active</span>
+                                  </div>
+                                  ${buildRepDonutHtml(exp, act, String(tot), 'Subscribers', 'Expired', String(exp), 'Active', String(act))}
+                                  <div class="rep-spec-list">
+                                    <div class="rep-spec-row"><span class="rep-spec-k">Active Subscribers</span><span class="rep-spec-v">${act}</span></div>
+                                    <div class="rep-spec-row"><span class="rep-spec-k">Expired / Suspended</span><span class="rep-spec-v">${exp}</span></div>
+                                    <div class="rep-spec-row"><span class="rep-spec-k">Share %</span><span class="rep-spec-v">${esc(sharePct)}</span></div>
+                                  </div>
+                                </article>`;
+                            }).join('')
+                            : '<div class="rep-mcard rep-mcard-state">No area data.</div>';
+                    }
                 } catch (err) {
                     const errMsg = err?.message || 'Failed to load BTRC summary';
                     showIpdrError(errMsg);

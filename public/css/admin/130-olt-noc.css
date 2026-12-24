@@ -416,3 +416,383 @@
   }
   #usageAnalyticsView .ua-donut-legend { width: 100%; }
 }
+
+/* Shared Phase 8-5 Mobile Card System (.rep-mobile-cards) for Due, Growth/Churn, IPDR & BTRC */
+:is(#ipdrReportsView, .reports-shell) {
+  max-width: 100%;
+  overflow-x: hidden;
+  --rep-card-bg: #ffffff;
+  --rep-card-border: #e7e5e4;
+  --rep-card-shadow: 0 6px 20px rgba(28, 25, 23, 0.05);
+  --rep-inset-bg: #fafaf9;
+  --rep-inset-border: #e7e5e4;
+  --rep-divider: #e7e5e4;
+  --rep-ink: #1c1917;
+  --rep-muted: #78716c;
+  --rep-ring-track: #e7e5e4;
+  --rep-ring-a: #d97706;
+  --rep-ring-b: #15803d;
+  --rep-accent: #1c1917;
+  --rep-pill-pos-bg: #dcfce7;
+  --rep-pill-pos-ink: #15803d;
+  --rep-pill-pos-border: #bbf7d0;
+  --rep-pill-neg-bg: #fee2e2;
+  --rep-pill-neg-ink: #b91c1c;
+  --rep-pill-neg-border: #fecaca;
+  --rep-pill-warn-bg: #fef3c7;
+  --rep-pill-warn-ink: #b45309;
+  --rep-pill-warn-border: #fde68a;
+}
+:is(html[data-theme="dark"], [data-bs-theme="dark"]) :is(#ipdrReportsView, .reports-shell) {
+  --rep-card-bg: #121d17;
+  --rep-card-border: #24382c;
+  --rep-card-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
+  --rep-inset-bg: #101914;
+  --rep-inset-border: #24382c;
+  --rep-divider: #24382c;
+  --rep-ink: #f5f5f4;
+  --rep-muted: #a8a29e;
+  --rep-ring-track: #24382c;
+  --rep-ring-a: #e8c87e;
+  --rep-ring-b: #52c496;
+  --rep-accent: #e8c87e;
+  --rep-pill-pos-bg: rgba(82, 196, 150, 0.16);
+  --rep-pill-pos-ink: #52c496;
+  --rep-pill-pos-border: rgba(82, 196, 150, 0.34);
+  --rep-pill-neg-bg: rgba(239, 68, 68, 0.16);
+  --rep-pill-neg-ink: #fca5a5;
+  --rep-pill-neg-border: rgba(239, 68, 68, 0.32);
+  --rep-pill-warn-bg: rgba(232, 200, 126, 0.16);
+  --rep-pill-warn-ink: #e8c87e;
+  --rep-pill-warn-border: rgba(232, 200, 126, 0.34);
+}
+.rep-mobile-cards, .rep-mobile-only { display: none; }
+@media (max-width: 768px) {
+  :is(#ipdrReportsView, .reports-shell) .rep-mobile-only { display: block; }
+  :is(#ipdrReportsView, .reports-shell) .rep-desktop-table-wrap { display: none !important; }
+  :is(#ipdrReportsView, .reports-shell) .rep-results-shell {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-results-shell > .card-header {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: 0 !important;
+    padding: 4px 2px 10px !important;
+    font-size: 14.5px !important;
+    color: var(--rep-ink) !important;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-section-head {
+    border-top: 0 !important;
+    padding: 14px 2px 8px !important;
+    margin: 0 !important;
+    font-size: 14.5px !important;
+    font-weight: 700 !important;
+    color: var(--rep-ink) !important;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-pagination-bar {
+    margin-top: 14px;
+    background: var(--rep-card-bg) !important;
+    background-color: var(--rep-card-bg) !important;
+    border: 1px solid var(--rep-card-border) !important;
+    border-radius: 14px !important;
+    color: var(--rep-ink) !important;
+    padding: 12px 14px !important;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+    min-width: 0;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-mcard {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    background: var(--rep-card-bg);
+    border: 1px solid var(--rep-card-border);
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: var(--rep-card-shadow);
+    color: var(--rep-ink);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-mcard-state {
+    align-items: center;
+    justify-content: center;
+    flex-direction: row;
+    text-align: center;
+    color: var(--rep-muted);
+    padding: 24px 16px;
+    font-size: 13.5px;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-mcard-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-mcard-idwrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-rank-badge {
+    min-width: 38px;
+    height: 38px;
+    padding: 0 8px;
+    flex: 0 0 auto;
+    border-radius: 10px;
+    background: #e8c87e;
+    color: #1c1917;
+    font-weight: 700;
+    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    box-sizing: border-box;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-mcard-titles {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-mcard-title {
+    display: block;
+    font-size: 16.5px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--rep-ink) !important;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  :is(#ipdrReportsView, .reports-shell) a.rep-mcard-title:hover {
+    text-decoration: underline;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-mcard-sub {
+    font-size: 12.5px;
+    color: var(--rep-muted);
+    line-height: 1.3;
+    margin-top: 2px;
+    overflow-wrap: anywhere;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-pill {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-pill-pos {
+    background: var(--rep-pill-pos-bg);
+    color: var(--rep-pill-pos-ink);
+    border: 1px solid var(--rep-pill-pos-border);
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-pill-neg {
+    background: var(--rep-pill-neg-bg);
+    color: var(--rep-pill-neg-ink);
+    border: 1px solid var(--rep-pill-neg-border);
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-pill-warn {
+    background: var(--rep-pill-warn-bg);
+    color: var(--rep-pill-warn-ink);
+    border: 1px solid var(--rep-pill-warn-border);
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-inset-box {
+    background: var(--rep-inset-bg);
+    border: 1px solid var(--rep-inset-border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    min-width: 0;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-inset-donut {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-donut-wrap {
+    position: relative;
+    width: 112px;
+    height: 112px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-donut-svg {
+    display: block;
+    width: 112px;
+    height: 112px;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-ring-track { stroke: var(--rep-ring-track); }
+  :is(#ipdrReportsView, .reports-shell) .rep-ring-a { stroke: var(--rep-ring-a); }
+  :is(#ipdrReportsView, .reports-shell) .rep-ring-b { stroke: var(--rep-ring-b); }
+  :is(#ipdrReportsView, .reports-shell) .rep-donut-center {
+    position: absolute;
+    inset: 13px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    pointer-events: none;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-donut-num {
+    font-size: 16.5px;
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--rep-ink);
+    letter-spacing: -0.02em;
+    max-width: 82px;
+    overflow-wrap: anywhere;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-donut-unit {
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--rep-muted);
+    margin-top: 3px;
+    max-width: 78px;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-donut-legend {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-legend-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-legend-label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--rep-muted);
+    font-weight: 500;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-dot {
+    width: 8.5px;
+    height: 8.5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: inline-block;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-dot-a { background: var(--rep-ring-a); }
+  :is(#ipdrReportsView, .reports-shell) .rep-dot-b { background: var(--rep-ring-b); }
+  :is(#ipdrReportsView, .reports-shell) .rep-legend-val {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--rep-ink);
+    padding-left: 15.5px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-inset-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    text-align: center;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-kpi-lbl {
+    font-size: 11.5px;
+    color: var(--rep-muted);
+    font-weight: 500;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-kpi-val {
+    font-size: 16.5px;
+    font-weight: 800;
+    color: var(--rep-ink);
+    margin-top: 2px;
+    overflow-wrap: anywhere;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-kpi-val.is-accent { color: var(--rep-accent); }
+  :is(#ipdrReportsView, .reports-shell) .rep-kpi-val.is-pos { color: var(--rep-pill-pos-ink); }
+  :is(#ipdrReportsView, .reports-shell) .rep-kpi-val.is-neg { color: var(--rep-pill-neg-ink); }
+  :is(#ipdrReportsView, .reports-shell) .rep-spec-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--rep-divider);
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-spec-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--rep-divider);
+    font-size: 13.5px;
+    min-width: 0;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-spec-k {
+    color: var(--rep-muted);
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-spec-v {
+    color: var(--rep-ink);
+    font-weight: 600;
+    text-align: right;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-call-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    border-radius: 12px;
+    padding: 12px 16px;
+    background: #e8c87e !important;
+    color: #1c1917 !important;
+    font-weight: 700;
+    font-size: 14.5px;
+    text-decoration: none !important;
+    border: 0;
+    box-sizing: border-box;
+    transition: filter 0.15s ease;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-call-btn:hover,
+  :is(#ipdrReportsView, .reports-shell) .rep-call-btn:focus {
+    filter: brightness(0.95);
+    color: #1c1917 !important;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-sec-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    border-radius: 12px;
+    padding: 9px 14px;
+    background: var(--rep-inset-bg) !important;
+    color: var(--rep-ink) !important;
+    border: 1px solid var(--rep-card-border) !important;
+    font-weight: 600;
+    font-size: 13.5px;
+    text-decoration: none !important;
+    box-sizing: border-box;
+  }
+}
+@media (max-width: 350px) {
+  :is(#ipdrReportsView, .reports-shell) .rep-inset-donut {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  :is(#ipdrReportsView, .reports-shell) .rep-donut-legend { width: 100%; }
+}
