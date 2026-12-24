@@ -514,6 +514,166 @@
                 const text = unit <= 2 ? bytes.toFixed(unit === 2 ? 1 : 0) : bytes.toFixed(2);
                 return text.replace(/\.0+$/, '') + ' ' + units[unit];
             };
+            const fmtBytesParts = (value) => {
+                let bytes = Number(value || 0);
+                if (!Number.isFinite(bytes) || bytes <= 0) return { num: '0', unit: 'MB', text: '0 MB' };
+                const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+                let unit = 0;
+                while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
+                const numStr = unit <= 1 ? bytes.toFixed(0) : (unit === 2 ? bytes.toFixed(1).replace(/\.0$/, '') : bytes.toFixed(2));
+                return { num: numStr, unit: units[unit], text: numStr + ' ' + units[unit] };
+            };
+            const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const parseIsoYmd = (iso) => {
+                const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '').trim());
+                if (!m) return null;
+                const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+                if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+                return { y, mo, d };
+            };
+            const fmtCycleRange = (startIso, endIso) => {
+                const s = parseIsoYmd(startIso);
+                const e = parseIsoYmd(endIso);
+                if (s && e) {
+                    const sText = s.y === e.y ? `${s.d} ${MONTHS_SHORT[s.mo - 1]}` : `${s.d} ${MONTHS_SHORT[s.mo - 1]} ${s.y}`;
+                    return `${sText} to ${e.d} ${MONTHS_SHORT[e.mo - 1]} ${e.y}`;
+                }
+                if (s) return `${s.d} ${MONTHS_SHORT[s.mo - 1]} ${s.y}`;
+                if (e) return `${e.d} ${MONTHS_SHORT[e.mo - 1]} ${e.y}`;
+                return 'Not set';
+            };
+            const buildDonutBoxHtml = (dlBytes, ulBytes, totalBytes) => {
+                const dl = Math.max(0, Number(dlBytes || 0));
+                const ul = Math.max(0, Number(ulBytes || 0));
+                const sum = dl + ul;
+                const totalVal = Math.max(0, Number(totalBytes || sum || 0));
+                let arcs = '';
+                if (sum > 0) {
+                    const dlPermil = Math.round((dl / sum) * 10000) / 10;
+                    const ulPermil = Math.max(0, Math.round((1000 - dlPermil) * 10) / 10);
+                    if (dl > 0 && dlPermil > 0) {
+                        arcs += `<circle class="ua-ring-dl" cx="62" cy="62" r="50" pathLength="1000" fill="none" stroke-width="11" stroke-dasharray="${dlPermil} 1000" stroke-dashoffset="0" transform="rotate(-90 62 62)"></circle>`;
+                    }
+                    if (ul > 0 && ulPermil > 0) {
+                        arcs += `<circle class="ua-ring-ul" cx="62" cy="62" r="50" pathLength="1000" fill="none" stroke-width="11" stroke-dasharray="${ulPermil} 1000" stroke-dashoffset="-${dlPermil}" transform="rotate(-90 62 62)"></circle>`;
+                    }
+                }
+                const totParts = fmtBytesParts(totalVal);
+                const dlParts = fmtBytesParts(dl);
+                const ulParts = fmtBytesParts(ul);
+                return `<div class="ua-donut-box">
+                  <div class="ua-donut-ring-wrap">
+                    <svg class="ua-donut-svg" viewBox="0 0 124 124" width="124" height="124" role="img" aria-label="${esc(totParts.text)} used in total">
+                      <circle class="ua-ring-track" cx="62" cy="62" r="50" fill="none" stroke-width="11"></circle>
+                      ${arcs}
+                    </svg>
+                    <div class="ua-donut-center">
+                      <div class="ua-donut-num">${esc(totParts.num)}</div>
+                      <div class="ua-donut-unit">${esc(totParts.unit)} used in total</div>
+                    </div>
+                  </div>
+                  <div class="ua-donut-legend">
+                    <div class="ua-legend-item">
+                      <div class="ua-legend-label"><span class="ua-dot ua-dot-dl" aria-hidden="true"></span><span>${esc(tr('usage_download', 'Download'))}</span></div>
+                      <div class="ua-legend-val">${esc(dlParts.text)}</div>
+                    </div>
+                    <div class="ua-legend-item">
+                      <div class="ua-legend-label"><span class="ua-dot ua-dot-ul" aria-hidden="true"></span><span>${esc(tr('usage_upload', 'Upload'))}</span></div>
+                      <div class="ua-legend-val">${esc(ulParts.text)}</div>
+                    </div>
+                  </div>
+                </div>`;
+            };
+            const buildMobileCardHtml = (row, index) => {
+                const rank = (state.page - 1) * state.limit + index + 1;
+                const rawPhone = String(row.phone || '').trim();
+                const telHref = rawPhone.replace(/[^+\d]/g, '');
+                const callBtnHtml = (rawPhone && telHref)
+                    ? `<a href="tel:${esc(telHref)}" class="ua-call-btn">Call ${esc(rawPhone)}</a>`
+                    : '';
+                const donutHtml = buildDonutBoxHtml(row.download_bytes, row.upload_bytes, row.total_bytes);
+                if (state.type === 'hotspot') {
+                    const hsTitle = row.customer_name || row.username || '—';
+                    const hsSub = row.customer_name && row.username
+                        ? ('ID ' + row.username)
+                        : (row.server ? ('Server ' + row.server) : ('ID ' + (row.username || row.voucher_id || '—')));
+                    const rawSt = String(row.account_status || '').toLowerCase();
+                    const isExpired = rawSt === 'expired' || rawSt === 'disabled' || rawSt === 'suspended'
+                        || (row.expires_at && !Number.isNaN(Date.parse(row.expires_at)) && Date.parse(row.expires_at) <= Date.now());
+                    const hsPill = isExpired
+                        ? '<span class="ua-status-pill ua-status-off">Expired</span>'
+                        : '<span class="ua-status-pill ua-status-on">Active</span>';
+                    const hsPkg = row.profile || row.package_name || 'Not set';
+                    const hsPop = row.pop_name || 'Not set';
+                    const hsQuota = Number(row.quota_bytes || 0) > 0 ? fmtBytesParts(row.quota_bytes).text : tr('usage_unlimited', 'Unlimited');
+                    return `<article class="ua-mcard">
+                      <div class="ua-mcard-head">
+                        <div class="ua-mcard-idwrap">
+                          <div class="ua-rank-badge">${rank}</div>
+                          <div class="ua-mcard-titles">
+                            <span class="ua-mcard-name">${esc(hsTitle)}</span>
+                            <div class="ua-mcard-sub">${esc(hsSub)}</div>
+                          </div>
+                        </div>
+                        ${hsPill}
+                      </div>
+                      ${donutHtml}
+                      <div class="ua-spec-list">
+                        <div class="ua-spec-row"><span class="ua-spec-k">Package</span><span class="ua-spec-v">${esc(hsPkg)}</span></div>
+                        <div class="ua-spec-row"><span class="ua-spec-k">POP</span><span class="ua-spec-v">${esc(hsPop)}</span></div>
+                        <div class="ua-spec-row"><span class="ua-spec-k">Quota / Limit</span><span class="ua-spec-v">${esc(hsQuota)}</span></div>
+                      </div>
+                      ${callBtnHtml}
+                    </article>`;
+                }
+                const name = row.full_name || row.username || '—';
+                const nameHtml = row.customer_id
+                    ? `<a href="/admin/customers/${encodeURIComponent(row.customer_id)}" class="ua-mcard-name">${esc(name)}</a>`
+                    : `<span class="ua-mcard-name">${esc(name)}</span>`;
+                const idLine = 'ID ' + (row.username || '—');
+                const statusPill = row.is_online
+                    ? `<span class="ua-status-pill ua-status-on">${esc(tr('online', 'Online'))}</span>`
+                    : `<span class="ua-status-pill ua-status-off">${esc(tr('offline', 'Offline'))}</span>`;
+                const cycleRangeText = fmtCycleRange(row.cycle_start_date, row.cycle_end_date);
+                const cycleTotalText = fmtBytesParts(row.cycle_total_bytes).text;
+                const pkgVal = row.package_name || row.profile || 'Not set';
+                const popVal = row.pop_name || 'Not set';
+                const zoneVal = row.zone_name || 'Not set';
+                const subZoneVal = row.sub_zone_name || 'Not set';
+                const fupVal = row.fup_throttled
+                    ? (tr('fup_throttled_badge', 'Throttled (FUP)') + ' (' + fmtBytes(row.fup_cycle_bytes) + ' / ' + fmtBytes(row.fup_cap_bytes) + ')')
+                    : (row.fup_enabled
+                        ? (tr('fup_on', 'FUP on') + ' (' + String(row.fup_percent ?? 0) + '%)')
+                        : 'Not set');
+                return `<article class="ua-mcard">
+                  <div class="ua-mcard-head">
+                    <div class="ua-mcard-idwrap">
+                      <div class="ua-rank-badge">${rank}</div>
+                      <div class="ua-mcard-titles">
+                        ${nameHtml}
+                        <div class="ua-mcard-sub">${esc(idLine)}</div>
+                      </div>
+                    </div>
+                    ${statusPill}
+                  </div>
+                  ${donutHtml}
+                  <div class="ua-cycle-row">
+                    <div class="ua-cycle-meta">
+                      <div class="ua-cycle-title">Billing cycle usage</div>
+                      <div class="ua-cycle-dates">${esc(cycleRangeText)}</div>
+                    </div>
+                    <div class="ua-cycle-val">${esc(cycleTotalText)}</div>
+                  </div>
+                  <div class="ua-spec-list">
+                    <div class="ua-spec-row"><span class="ua-spec-k">Package</span><span class="ua-spec-v">${esc(pkgVal)}</span></div>
+                    <div class="ua-spec-row"><span class="ua-spec-k">POP</span><span class="ua-spec-v">${esc(popVal)}</span></div>
+                    <div class="ua-spec-row"><span class="ua-spec-k">Zone</span><span class="ua-spec-v">${esc(zoneVal)}</span></div>
+                    <div class="ua-spec-row"><span class="ua-spec-k">Sub-zone</span><span class="ua-spec-v">${esc(subZoneVal)}</span></div>
+                    <div class="ua-spec-row"><span class="ua-spec-k">FUP status</span><span class="ua-spec-v">${esc(fupVal)}</span></div>
+                  </div>
+                  ${callBtnHtml}
+                </article>`;
+            };
             const periodPills = [
                 ['today', tr('usage_today', 'Today')],
                 ['yesterday', tr('usage_yesterday', 'Yesterday')],
@@ -554,12 +714,13 @@
               </div></div>
               <div id="uaFeedback" class="small mb-2" role="status" aria-live="polite"></div>
               <div class="row g-3 mb-3" id="uaKpiRow"></div>
-              <div class="card border-0 shadow-sm">
-                <div class="table-responsive"><table class="table table-hover align-middle mb-0 reports-mobile-stack-table">
+              <div class="card border-0 shadow-sm ua-results-shell">
+                <div class="table-responsive ua-desktop-table-wrap"><table class="table table-hover align-middle mb-0">
                   <thead class="table-light" id="uaTableHead"></thead>
                   <tbody id="uaTableBody"><tr><td class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</td></tr></tbody>
                 </table></div>
-                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3">
+                <div id="uaMobileCards" class="ua-mobile-cards"><div class="ua-mcard ua-mcard-state"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div></div>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 ua-pagination-bar">
                   <div class="small text-muted" id="uaPageInfo"></div>
                   <div class="d-flex gap-2">
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="uaPrevPage"><i class="bi bi-chevron-left"></i></button>
@@ -627,6 +788,7 @@
                     kpiCard(tr('usage_top_consumer', 'Top Data Consumer'), top ? fmtBytes(top.total_bytes) : '—', topName + (top && top.username ? ' (' + top.username + ')' : ''), 'bi-trophy');
                 const head = document.getElementById('uaTableHead');
                 const body = document.getElementById('uaTableBody');
+                const mobileCards = document.getElementById('uaMobileCards');
                 const quotaHead = state.type === 'hotspot' ? `<th class="text-end">${esc(tr('usage_quota', 'Quota / Limit'))}</th>` : '';
                 const zoneHead = state.type === 'pppoe' ? `<th>Zone / Sub-Zone</th>` : '';
                 const fupHead = state.type === 'pppoe' ? `<th>${esc(tr('fup_status', 'FUP Status'))}</th>` : '';
@@ -673,6 +835,11 @@
                         }).join('');
                     }
                 }
+                if (mobileCards) {
+                    mobileCards.innerHTML = rows.length
+                        ? rows.map((row, index) => buildMobileCardHtml(row, index)).join('')
+                        : `<div class="ua-mcard ua-mcard-state">${esc(tr('usage_no_data', 'No usage recorded for this period.'))}</div>`;
+                }
                 const pagination = data.pagination || {};
                 const pageInfo = document.getElementById('uaPageInfo');
                 if (pageInfo) pageInfo.textContent = (pagination.total_rows || 0) + ' · ' + state.page + ' / ' + (pagination.total_pages || 1);
@@ -708,7 +875,9 @@
                     if (seq !== requestSeq) return;
                     if (feedback) feedback.innerHTML = '<span class="text-danger">' + esc(error.message || 'Unable to load usage analytics.') + '</span>';
                     const body = document.getElementById('uaTableBody');
-                    if (body) body.innerHTML = '<tr><td colspan="' + (state.type === 'pppoe' ? 9 : 8) + '" class="text-center text-danger py-4">' + esc(error.message || 'Unable to load usage analytics.') + '</td></tr>';
+                    if (body) body.innerHTML = '<tr><td colspan="' + (state.type === 'pppoe' ? 10 : 8) + '" class="text-center text-danger py-4">' + esc(error.message || 'Unable to load usage analytics.') + '</td></tr>';
+                    const mobileCards = document.getElementById('uaMobileCards');
+                    if (mobileCards) mobileCards.innerHTML = '<div class="ua-mcard ua-mcard-state text-danger">' + esc(error.message || 'Unable to load usage analytics.') + '</div>';
                 }
             };
             document.getElementById('uaTabPppoe')?.addEventListener('click', () => { state.type = 'pppoe'; state.page = 1; void loadData(); });
