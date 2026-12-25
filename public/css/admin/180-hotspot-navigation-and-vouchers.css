@@ -43,10 +43,6 @@
     font-size:.78rem;font-weight:600;
   }
   #view-hotspot-dashboard .dashboard-secondary-cell {width:100%;text-align:right}
-  #dashboardRecentCustomers td:not([colspan]):nth-child(1)::before {content:"Username"}
-  #dashboardRecentCustomers td:not([colspan]):nth-child(2)::before {content:"Phone"}
-  #dashboardRecentCustomers td:not([colspan]):nth-child(3)::before {content:"Profile"}
-  #dashboardRecentCustomers td:not([colspan]):nth-child(4)::before {content:"Status"}
   #dashboardRecentRecharges td:not([colspan]):nth-child(1)::before {content:"User"}
   #dashboardRecentRecharges td:not([colspan]):nth-child(2)::before {content:"Profile"}
   #dashboardRecentRecharges td:not([colspan]):nth-child(3)::before {content:"Amount"}

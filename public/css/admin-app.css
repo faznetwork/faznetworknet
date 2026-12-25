@@ -2205,7 +2205,7 @@
 .dashboard-kpi-title{font-size:.83rem;font-weight:500;line-height:1.4;overflow-wrap:anywhere;color:#1e293b}
 .dashboard-kpi-subtitle{font-size:.72rem;font-weight:400;line-height:1.45;color:#64748b;overflow-wrap:anywhere}
 .dashboard-kpi-ripple{position:absolute;z-index:2;width:12px;height:12px;border-radius:50%;background:rgba(16,185,129,.18);transform:translate(-50%,-50%) scale(0);animation:dashboardRipple .55s ease-out forwards;pointer-events:none}
-.dashboard-activity-section-heading{margin:0 0 10px}.dashboard-activity-section-heading h2{color:#0f172a}.dashboard-activity-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px;margin-bottom:24px}
+.dashboard-activity-section-heading{margin:0 0 10px}.dashboard-activity-section-heading h2{color:#0f172a}.dashboard-activity-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:18px;margin-bottom:24px}
 .dashboard-activity-panel{min-width:0;overflow:hidden;border:1px solid #e5e7eb;border-radius:15px;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.04)}
 .dashboard-activity-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 18px;border-bottom:1px solid #e8eef5;background:#fff}
 .dashboard-activity-heading h2{font-size:.96rem;font-weight:800;color:#0f172a;margin:0}
@@ -2816,10 +2816,6 @@
     font-size:.78rem;font-weight:600;
   }
   #view-hotspot-dashboard .dashboard-secondary-cell {width:100%;text-align:right}
-  #dashboardRecentCustomers td:not([colspan]):nth-child(1)::before {content:"Username"}
-  #dashboardRecentCustomers td:not([colspan]):nth-child(2)::before {content:"Phone"}
-  #dashboardRecentCustomers td:not([colspan]):nth-child(3)::before {content:"Profile"}
-  #dashboardRecentCustomers td:not([colspan]):nth-child(4)::before {content:"Status"}
   #dashboardRecentRecharges td:not([colspan]):nth-child(1)::before {content:"User"}
   #dashboardRecentRecharges td:not([colspan]):nth-child(2)::before {content:"Profile"}
   #dashboardRecentRecharges td:not([colspan]):nth-child(3)::before {content:"Amount"}
