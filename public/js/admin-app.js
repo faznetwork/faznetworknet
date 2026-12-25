@@ -5887,11 +5887,16 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             dynamic.style.display = 'block';
             dynamic.hidden = false;
             const esc = escapeHtml;
+            const urlSearch = new URLSearchParams(window.location.search);
             const state = {
                 type: initialType === 'hotspot' ? 'hotspot' : 'pppoe',
                 period: 'today', startDate: '', endDate: '',
-                popId: '', zoneId: '', subZoneId: '', search: '', sort: 'desc', page: 1, limit: 50,
+                popId: '', zoneId: urlSearch.get('zone_id') || '', subZoneId: urlSearch.get('sub_zone_id') || '', search: '', sort: 'desc', page: 1, limit: 50,
                 pops: [], zones: [], maxTotal: 0
+            };
+            const dhakaDateIso = (offsetDays = 0) => {
+                const now = new Date(Date.now() + offsetDays * 86400000);
+                return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
             };
             const fmtBytes = (value) => {
                 let bytes = Number(value || 0);
@@ -6081,19 +6086,19 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
               <div class="card border-0 shadow-sm mb-3"><div class="card-body py-3">
                 <div class="d-flex flex-wrap align-items-end gap-2">
                   <div class="d-flex flex-wrap gap-1" id="uaPeriodPills">
-                    ${periodPills.map(([value, label]) => `<button type="button" class="btn btn-sm btn-outline-success" data-ua-period="${value}">${esc(label)}</button>`).join('')}
+                    ${periodPills.map(([value, label]) => `<button type="button" class="btn btn-sm ua-period-btn" data-ua-period="${value}">${esc(label)}</button>`).join('')}
                   </div>
                   <div id="uaCustomWrap" class="d-none flex-wrap align-items-end gap-2">
                     <div><label class="form-label small fw-semibold mb-1" for="uaStartDate">${esc(tr('start_date', 'Start Date'))}</label><input type="date" class="form-control form-control-sm" id="uaStartDate"></div>
                     <div><label class="form-label small fw-semibold mb-1" for="uaEndDate">${esc(tr('end_date', 'End Date'))}</label><input type="date" class="form-control form-control-sm" id="uaEndDate"></div>
                     <button type="button" class="btn btn-sm btn-success" id="uaCustomApply">${esc(tr('apply', 'Apply'))}</button>
                   </div>
-                  <div class="ms-md-auto d-flex flex-wrap gap-2">
-                    <input type="search" class="form-control form-control-sm" id="uaSearch" style="min-width:200px" placeholder="${esc(tr('usage_search_placeholder', 'Search name, username or phone'))}" aria-label="${esc(tr('search', 'Search'))}">
-                    <select class="form-select form-select-sm" id="uaPopFilter" style="min-width:130px" aria-label="POP"><option value="">${esc(tr('usage_all_pops', 'All POPs'))}</option><option value="direct">Direct Only</option></select>
-                    <select class="form-select form-select-sm" id="uaZoneFilter" style="min-width:130px" aria-label="Zone"><option value="">All Zones</option></select>
-                    <select class="form-select form-select-sm" id="uaSubZoneFilter" style="min-width:140px" aria-label="Sub-Zone"><option value="">All Sub-Zones</option></select>
-                    <select class="form-select form-select-sm" id="uaSort" style="min-width:130px" aria-label="Sort">
+                  <div class="ms-md-auto ua-filter-grid">
+                    <input type="search" class="form-control form-control-sm" id="uaSearch" style="min-width:190px" placeholder="${esc(tr('usage_search_placeholder', 'Search name, username or phone'))}" aria-label="${esc(tr('search', 'Search'))}">
+                    <select class="form-select form-select-sm" id="uaPopFilter" style="min-width:120px" aria-label="POP"><option value="">${esc(tr('usage_all_pops', 'All POPs'))}</option><option value="direct">Direct Only</option></select>
+                    <select class="form-select form-select-sm" id="uaZoneFilter" style="min-width:120px" aria-label="Zone"><option value="">All Zones</option></select>
+                    <select class="form-select form-select-sm" id="uaSubZoneFilter" style="min-width:130px" aria-label="Sub-Zone"><option value="">All Sub-Zones</option></select>
+                    <select class="form-select form-select-sm" id="uaSort" style="min-width:120px" aria-label="Sort">
                       <option value="desc">${esc(tr('usage_sort_highest', 'Highest first'))}</option>
                       <option value="asc">${esc(tr('usage_sort_lowest', 'Lowest first'))}</option>
                     </select>
@@ -6103,7 +6108,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
               <div id="uaFeedback" class="small mb-2" role="status" aria-live="polite"></div>
               <div class="row g-3 mb-3" id="uaKpiRow"></div>
               <div class="card border-0 shadow-sm ua-results-shell">
-                <div class="table-responsive ua-desktop-table-wrap"><table class="table table-hover align-middle mb-0">
+                <div class="table-responsive ua-desktop-table-wrap"><table class="table table-hover align-middle mb-0 ua-desktop-table">
                   <thead class="table-light" id="uaTableHead"></thead>
                   <tbody id="uaTableBody"><tr><td class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</td></tr></tbody>
                 </table></div>
@@ -6142,16 +6147,14 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const syncControls = () => {
                 const pppoeTab = document.getElementById('uaTabPppoe');
                 const hotspotTab = document.getElementById('uaTabHotspot');
-                if (pppoeTab) { pppoeTab.className = 'btn btn-sm ' + (state.type === 'pppoe' ? 'btn-success' : 'btn-outline-success'); pppoeTab.setAttribute('aria-selected', state.type === 'pppoe' ? 'true' : 'false'); }
-                if (hotspotTab) { hotspotTab.className = 'btn btn-sm ' + (state.type === 'hotspot' ? 'btn-success' : 'btn-outline-success'); hotspotTab.setAttribute('aria-selected', state.type === 'hotspot' ? 'true' : 'false'); }
+                if (pppoeTab) { pppoeTab.className = 'btn btn-sm ua-tab-btn' + (state.type === 'pppoe' ? ' is-active' : ''); pppoeTab.setAttribute('aria-selected', state.type === 'pppoe' ? 'true' : 'false'); }
+                if (hotspotTab) { hotspotTab.className = 'btn btn-sm ua-tab-btn' + (state.type === 'hotspot' ? ' is-active' : ''); hotspotTab.setAttribute('aria-selected', state.type === 'hotspot' ? 'true' : 'false'); }
                 const zEl = document.getElementById('uaZoneFilter');
                 const szEl = document.getElementById('uaSubZoneFilter');
                 if (zEl) zEl.classList.toggle('d-none', state.type !== 'pppoe');
                 if (szEl) szEl.classList.toggle('d-none', state.type !== 'pppoe');
                 document.querySelectorAll('[data-ua-period]').forEach(btn => {
-                    const active = btn.dataset.uaPeriod === state.period;
-                    btn.classList.toggle('btn-success', active);
-                    btn.classList.toggle('btn-outline-success', !active);
+                    btn.classList.toggle('is-active', btn.dataset.uaPeriod === state.period);
                 });
                 const customWrap = document.getElementById('uaCustomWrap');
                 if (customWrap) { customWrap.classList.toggle('d-none', state.period !== 'custom'); customWrap.classList.toggle('d-flex', state.period === 'custom'); }
@@ -6179,9 +6182,9 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const mobileCards = document.getElementById('uaMobileCards');
                 const quotaHead = state.type === 'hotspot' ? `<th class="text-end">${esc(tr('usage_quota', 'Quota / Limit'))}</th>` : '';
                 const zoneHead = state.type === 'pppoe' ? `<th>Zone / Sub-Zone</th>` : '';
-                const fupHead = state.type === 'pppoe' ? `<th>${esc(tr('fup_status', 'FUP Status'))}</th>` : '';
-                const cycleHead = state.type === 'pppoe' ? `<th class="text-end" style="min-width:150px">${esc(tr('usage_billing_cycle', 'Billing Cycle Usage'))}</th>` : '';
-                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th>${zoneHead}<th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th style="min-width:170px">${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}${cycleHead}${fupHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
+                const fupHead = state.type === 'pppoe' ? `<th>${esc(tr('fup_status', 'FUP'))}</th>` : '';
+                const cycleHead = state.type === 'pppoe' ? `<th class="text-end">${esc(tr('usage_billing_cycle', 'Billing Cycle'))}</th>` : '';
+                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th>${zoneHead}<th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th>${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}${cycleHead}${fupHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
                 if (body) {
                     if (!rows.length) {
                         body.innerHTML = `<tr><td colspan="${state.type === 'pppoe' ? 10 : 8}" class="text-center text-muted py-4">${esc(tr('usage_no_data', 'No usage recorded for this period.'))}</td></tr>`;
@@ -6273,12 +6276,30 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             document.querySelectorAll('[data-ua-period]').forEach(btn => btn.addEventListener('click', () => {
                 state.period = btn.dataset.uaPeriod;
                 state.page = 1;
-                if (state.period === 'custom') { syncControls(); return; }
+                if (state.period === 'custom') {
+                    const sEl = document.getElementById('uaStartDate');
+                    const eEl = document.getElementById('uaEndDate');
+                    if (sEl && !sEl.value) sEl.value = dhakaDateIso(-6);
+                    if (eEl && !eEl.value) eEl.value = dhakaDateIso(0);
+                    syncControls();
+                    return;
+                }
                 void loadData();
             }));
             document.getElementById('uaCustomApply')?.addEventListener('click', () => {
-                state.startDate = document.getElementById('uaStartDate')?.value || '';
-                state.endDate = document.getElementById('uaEndDate')?.value || '';
+                const start = document.getElementById('uaStartDate')?.value || '';
+                const end = document.getElementById('uaEndDate')?.value || '';
+                const feedback = document.getElementById('uaFeedback');
+                if (!start || !end) {
+                    if (feedback) feedback.innerHTML = '<span class="text-danger">Please select both start and end dates.</span>';
+                    return;
+                }
+                if (start > end) {
+                    if (feedback) feedback.innerHTML = '<span class="text-danger">Start date must not be after end date.</span>';
+                    return;
+                }
+                state.startDate = start;
+                state.endDate = end;
                 state.page = 1;
                 void loadData();
             });
@@ -6332,7 +6353,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 }
             });
             if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
-            void jsonFetch('/api/zones').then(zr => {
+            const loadZonesPromise = jsonFetch('/api/zones').then(zr => {
                 state.zones = (Array.isArray(zr?.zones) ? zr.zones : []).filter(z => z.is_active !== false);
                 const zSel = document.getElementById('uaZoneFilter');
                 if (zSel) {
@@ -6341,6 +6362,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 }
                 syncSubZones();
             }).catch(() => {});
+            if (state.zoneId || state.subZoneId) await loadZonesPromise;
             await loadData();
         };
         window.loadTenantWorkspaceWidget = async function loadTenantWorkspaceWidget() {
@@ -12566,6 +12588,10 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
             }
             function readRoute() {
                 const path = window.location.pathname.replace(/\/+$/, '') || '/admin';
+                if (path === '/admin/reports/churn') {
+                    window.location.replace('/admin/reports/growth-churn' + location.search);
+                    return { view: 'dashboard' };
+                }
                 if (path === '/admin/hotspot') window.history.replaceState(window.history.state, '', '/admin/hotspot/dashboard' + location.search + location.hash);
                 const pathRoute = routeFromPath(path);
                 if (['network-servers','network-vlans-bridges','network-firewall'].includes(pathRoute?.view)) {

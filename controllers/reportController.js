@@ -552,7 +552,8 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
  let sql;
  if(opts.type==="hotspot"){
   const where=["u.tenant_id=$1","u.usage_date BETWEEN $2::date AND $3::date"];
-  if(opts.popId){params.push(opts.popId);where.push("hb.pop_id=$"+params.length);}
+  if(opts.popId==="direct"){where.push("hb.pop_id IS NULL");}
+  else if(opts.popId){params.push(opts.popId);where.push("hb.pop_id=$"+params.length);}
   if(opts.search){params.push("%"+opts.search.replace(/[%_\\]/g,"\\$&")+"%");where.push("(v.username ILIKE $"+params.length+" OR COALESCE(v.customer_name,'') ILIKE $"+params.length+" OR COALESCE(v.phone,'') ILIKE $"+params.length+")");}
   sql=`SELECT v.id AS voucher_id, v.username, v.customer_name, v.phone, v.profile, v.server, v.mac_address,
         v.status AS account_status, v.expires_at, hb.pop_id, CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name,
@@ -692,18 +693,27 @@ function summarizeUsageRows(rows){
 }
 function csvCell(v){
  let s=String(v??"");
- if(/^[=+\-@\t\r]/.test(s)&&!/^-\d+(\.\d+)?$/.test(s))s="'"+s;
+ if(/^[\s]*[=+\-@\t\r]/.test(s)&&!/^-\d+(\.\d+)?$/.test(s.trim()))s="'"+s;
  return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
+}
+function fmtUsageBytesCsv(v){
+ let b=Number(v||0);
+ if(!Number.isFinite(b)||b<=0)return "0 MB";
+ const units=["B","KB","MB","GB","TB","PB"];
+ let u=0;
+ while(b>=1024&&u<units.length-1){b/=1024;u++;}
+ const t=u<=2?b.toFixed(u===2?1:0):b.toFixed(2);
+ return t.replace(/\.0+$/,"")+" "+units[u];
 }
 function buildUsageCsv(rows,type){
  const head=type==="hotspot"
-  ? ["Username","Customer Name","Phone","Profile","Server","POP","Download Bytes","Upload Bytes","Total Bytes","Quota Bytes","Active Days","Last Usage Date","Online"]
-  : ["Customer ID","Customer Name","Username","Phone","Package","Profile","POP","Zone","Sub-Zone","Download Bytes","Upload Bytes","Total Bytes","Billing Cycle Start","Billing Cycle Through","Cycle Download Bytes","Cycle Upload Bytes","Cycle Total Bytes","Cycle Total GB","FUP Used Bytes","FUP Cap Bytes","FUP Percent","FUP Status","Active Days","Last Usage Date","Online"];
+  ? ["Username","Customer Name","Phone","Profile","Server","POP","Account Status","Download","Upload","Total Used","Download Bytes","Upload Bytes","Total Bytes","Quota Bytes","Active Days","Last Usage Date","Online"]
+  : ["Customer ID","Customer Name","Username","Phone","Package","Profile","POP","Zone","Sub-Zone","Account Status","Download","Upload","Total Used","Download Bytes","Upload Bytes","Total Bytes","Billing Cycle Start","Billing Cycle Through","Cycle Download Bytes","Cycle Upload Bytes","Cycle Total Bytes","Cycle Total GB","FUP Used Bytes","FUP Cap Bytes","FUP Percent","FUP Status","Active Days","Last Usage Date","Online"];
  const lines=[head.join(",")];
  for(const r of rows){
   const cells=type==="hotspot"
-   ? [r.username,r.customer_name,r.phone,r.profile,r.server,r.pop_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.quota_bytes,r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"]
-   : [r.customer_id,r.full_name,r.username,r.phone,r.package_name,r.profile,r.pop_name||"",r.zone_name||"",r.sub_zone_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.cycle_start_date||"",r.cycle_end_date||"",r.cycle_download_bytes??"",r.cycle_upload_bytes??"",r.cycle_total_bytes??"",r.cycle_total_gb??"",r.fup_enabled?r.fup_cycle_bytes:"",r.fup_enabled?r.fup_cap_bytes:"",r.fup_percent==null?"":r.fup_percent,r.fup_throttled?"Throttled (FUP)":(r.fup_enabled?"FUP on":""),r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"];
+   ? [r.username,r.customer_name,r.phone,r.profile,r.server,r.pop_name||"",r.account_status||"",fmtUsageBytesCsv(r.download_bytes),fmtUsageBytesCsv(r.upload_bytes),fmtUsageBytesCsv(r.total_bytes),r.download_bytes,r.upload_bytes,r.total_bytes,r.quota_bytes,r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"]
+   : [r.customer_id,r.full_name,r.username,r.phone,r.package_name,r.profile,r.pop_name||"",r.zone_name||"",r.sub_zone_name||"",r.account_status||"",fmtUsageBytesCsv(r.download_bytes),fmtUsageBytesCsv(r.upload_bytes),fmtUsageBytesCsv(r.total_bytes),r.download_bytes,r.upload_bytes,r.total_bytes,r.cycle_start_date||"",r.cycle_end_date||"",r.cycle_download_bytes??"",r.cycle_upload_bytes??"",r.cycle_total_bytes??"",r.cycle_total_gb??"",r.fup_enabled?r.fup_cycle_bytes:"",r.fup_enabled?r.fup_cap_bytes:"",r.fup_percent==null?"":r.fup_percent,r.fup_throttled?"Throttled (FUP)":(r.fup_enabled?"FUP on":""),r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"];
   lines.push(cells.map(csvCell).join(","));
  }
  return lines.join("\r\n")+"\r\n";
@@ -786,8 +796,17 @@ async function usageAnalytics(req,res){
  try{
   const opts=normalizeUsageQuery(req.query||{},getCurrentTenantId());
   if(opts.error)return res.status(400).json({success:false,message:opts.error});
+  if(opts.format==="csv"){
+   const allQuery=buildUsageAnalyticsQuery(opts,{order:opts.sort,limit:opts.limit,offset:0});
+   const allRes=await db.query(allQuery.sql,allQuery.params);
+   const allRows=(allRes.rows||[]).map(r=>shapeUsageRow(r,opts.type));
+   const stamp=opts.startDate===opts.endDate?opts.startDate:opts.startDate+"_to_"+opts.endDate;
+   res.setHeader("Content-Type","text/csv; charset=utf-8");
+   res.setHeader("Content-Disposition",`attachment; filename="usage-analytics-${opts.type}-${stamp}.csv"`);
+   return res.send(buildUsageCsv(allRows,opts.type));
+  }
   const pageQuery=buildUsageAnalyticsQuery(opts,{order:opts.sort,limit:opts.limit,offset:(opts.page-1)*opts.limit});
-  const allQuery=buildUsageAnalyticsQuery(opts,{order:"desc",limit:opts.format==="csv"?opts.limit:10000,offset:0});
+  const allQuery=buildUsageAnalyticsQuery(opts,{order:"desc",limit:10000,offset:0});
   const [pageRes,allRes,pops]=await Promise.all([
    db.query(pageQuery.sql,pageQuery.params),
    db.query(allQuery.sql,allQuery.params),
@@ -797,12 +816,6 @@ async function usageAnalytics(req,res){
   const rows=(pageRes.rows||[]).map(r=>shapeUsageRow(r,opts.type));
   const liveStatusSource=await enrichUsageOnline([allRows,rows],opts.type);
   const summary=summarizeUsageRows(allRows);
-  if(opts.format==="csv"){
-   const stamp=opts.startDate===opts.endDate?opts.startDate:opts.startDate+"_to_"+opts.endDate;
-   res.setHeader("Content-Type","text/csv; charset=utf-8");
-   res.setHeader("Content-Disposition",`attachment; filename="usage-analytics-${opts.type}-${stamp}.csv"`);
-   return res.send(buildUsageCsv(allRows,opts.type));
-  }
   return res.json({
    success:true,type:opts.type,period:opts.period,live_status_source:liveStatusSource,
    range:{startDate:opts.startDate,endDate:opts.endDate},

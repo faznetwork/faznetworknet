@@ -194,7 +194,7 @@ async function getGrowthChurn(query, tenantId, options = {}) {
     query(
       `SELECT
          COALESCE(AVG(monthly_bill) FILTER (WHERE LOWER(COALESCE(status,'active')) = 'active'), 0)::numeric(12,2) AS arpu,
-         COALESCE(AVG(GREATEST(0, (COALESCE(left_at, NOW())::date - connection_date)) / 30.44)
+         COALESCE(AVG(GREATEST(0, (COALESCE(left_at::date, (NOW() AT TIME ZONE 'Asia/Dhaka')::date) - connection_date)) / 30.44)
                   FILTER (WHERE connection_date IS NOT NULL), 0)::numeric(10,2) AS avg_lifetime_months,
          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'active')) = 'active')::int AS active_customers,
          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'active')) = 'left')::int AS left_customers
@@ -235,8 +235,14 @@ async function getGrowthChurn(query, tenantId, options = {}) {
             OR COALESCE(t.open_tickets, 0) > 0
             OR (COALESCE(u.prior_bytes,0) > 0 AND COALESCE(u.recent_bytes,0) < u.prior_bytes * 0.7)
           )
-        ORDER BY c.expiration_date ASC NULLS LAST, c.id ASC
-        LIMIT 200`,
+        ORDER BY CASE
+                   WHEN COALESCE(u.prior_bytes,0) > 0 AND COALESCE(u.recent_bytes,0) < u.prior_bytes * 0.4 THEN 0
+                   WHEN COALESCE(t.open_tickets, 0) > 0 THEN 1
+                   ELSE 2
+                 END ASC,
+                 c.expiration_date ASC NULLS LAST,
+                 c.id ASC
+        LIMIT 300`,
       [tenantId]
     ),
     query(
@@ -262,13 +268,14 @@ async function getGrowthChurn(query, tenantId, options = {}) {
     // Denominator: snapshot active at month start when available, else an
     // approximation from today's active base (labelled in the UI).
     const startActive = Number(row.active_at_start || 0) || Math.max(activeNow, left);
+    const safeDenom = left > startActive ? Math.max(startActive + joined, left) : startActive;
     return {
       month: row.month,
       newCustomers: joined,
       leftCustomers: left,
       netAdds: joined - left,
       activeAtStart: startActive,
-      churnPercent: pct(left, startActive),
+      churnPercent: Math.min(100, pct(left, safeDenom)),
       denominatorSource: Number(row.active_at_start || 0) ? "snapshot" : "approx"
     };
   });
@@ -294,7 +301,8 @@ async function getGrowthChurn(query, tenantId, options = {}) {
     },
     cohort: (cohort.rows || []).map((row) => ({
       ...row,
-      retentionPercent: pct(row.retained, row.joined)
+      retentionPercent: pct(row.retained, row.joined),
+      activePercent: pct(row.still_active, row.joined)
     })),
     ltv: {
       arpu,

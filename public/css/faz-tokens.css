@@ -320,9 +320,9 @@ html[data-theme="dark"] .filter,
 html[data-theme="dark"] .metric,
 html[data-theme="dark"] .accordion-item,
 html[data-theme="dark"] .accordion-button {
-  background-color: #111827 !important;
-  color: #e2e8f0 !important;
-  border-color: #334155 !important;
+  background-color: #121d17 !important;
+  color: #edf2ee !important;
+  border-color: #24382c !important;
 }
 html[data-theme="dark"] .card-header,
 html[data-theme="dark"] .card-footer,
@@ -330,9 +330,9 @@ html[data-theme="dark"] .card-custom-header,
 html[data-theme="dark"] .modal-header,
 html[data-theme="dark"] .modal-footer,
 html[data-theme="dark"] .accordion-button:not(.collapsed) {
-  background-color: #1e293b !important;
-  color: #f1f5f9 !important;
-  border-color: #334155 !important;
+  background-color: #18261f !important;
+  color: #edf2ee !important;
+  border-color: #24382c !important;
 }
 html[data-theme="dark"] .dropdown-item { color: #e2e8f0 !important; }
 html[data-theme="dark"] .dropdown-item:hover,
@@ -404,19 +404,19 @@ html[data-theme="dark"] .table-light,
 html[data-theme="dark"] thead.table-light th,
 html[data-theme="dark"] .table-light > th,
 html[data-theme="dark"] .table-light > td {
-  background-color: #1e293b !important;
-  color: #cbd5e1 !important;
-  border-color: #334155 !important;
+  background-color: #18261f !important;
+  color: #9db3a6 !important;
+  border-color: #24382c !important;
 }
 html[data-theme="dark"] .table tbody tr {
-  background-color: #111827 !important;
+  background-color: #121d17 !important;
 }
 html[data-theme="dark"] .table-striped > tbody > tr:nth-of-type(odd) > * {
-  background-color: rgba(148, 163, 184, .07) !important;
+  background-color: rgba(82, 196, 150, .06) !important;
 }
 html[data-theme="dark"] .table-hover > tbody > tr:hover > * {
-  background-color: rgba(148, 163, 184, .16) !important;
-  color: #f8fafc !important;
+  background-color: rgba(82, 196, 150, .12) !important;
+  color: #edf2ee !important;
 }
 html[data-theme="dark"] .table td small,
 html[data-theme="dark"] .table td .small,
@@ -814,10 +814,12 @@ html[data-theme="dark"] .reseller-form-actions{background:#111827!important;back
 html[data-theme="dark"] .reseller-customer-directory-table th{background:#111827!important;background-color:#111827!important;color:#e2e8f0!important;border-color:#334155!important}
 html[data-theme="dark"] .metric-card--account #resellerBalanceGuidance:focus{background:#111827!important;background-color:#111827!important;color:#e2e8f0!important;border-color:#334155!important}
 
-html[data-theme="dark"] td,html[data-theme="dark"] td span,html[data-theme="dark"] td div,html[data-theme="dark"] td small,html[data-theme="dark"] td strong,html[data-theme="dark"] td a:not(.btn){color:#e2e8f0!important}
-html[data-theme="dark"] .badge,html[data-theme="dark"] [class*="chip"],html[data-theme="dark"] [class*="pill"],html[data-theme="dark"] [class*="badge"]{color:#0f172a!important}
-html[data-theme="dark"] .badge.bg-success,html[data-theme="dark"] .badge.bg-danger,html[data-theme="dark"] .badge.bg-primary,html[data-theme="dark"] .badge.bg-dark{color:#fff!important}
-html[data-theme="dark"] thead th,html[data-theme="dark"] .table thead th{background:#1e293b!important;color:#cbd5e1!important}
+html[data-theme="dark"] td,html[data-theme="dark"] td span,html[data-theme="dark"] td div,html[data-theme="dark"] td small,html[data-theme="dark"] td strong,html[data-theme="dark"] td a:not(.btn){color:#edf2ee!important}
+html[data-theme="dark"] .badge,html[data-theme="dark"] [class*="chip"],html[data-theme="dark"] [class*="pill"],html[data-theme="dark"] [class*="badge"]{color:#1c1917!important}
+html[data-theme="dark"] .badge.bg-success,html[data-theme="dark"] .badge.bg-danger,html[data-theme="dark"] .badge.bg-primary,html[data-theme="dark"] .badge.bg-dark,html[data-theme="dark"] .badge.text-bg-success,html[data-theme="dark"] .badge.text-bg-danger,html[data-theme="dark"] .badge.text-bg-primary,html[data-theme="dark"] .badge.text-bg-secondary,html[data-theme="dark"] .badge.text-bg-dark{color:#edf2ee!important}
+html[data-theme="dark"] .badge.text-bg-warning,html[data-theme="dark"] .badge.bg-warning{background-color:#e8c87e!important;color:#1c1917!important}
+html[data-theme="dark"] .badge.text-bg-light,html[data-theme="dark"] .badge.bg-light{background-color:#18261f!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] thead th,html[data-theme="dark"] .table thead th{background:#18261f!important;color:#9db3a6!important}
 
 html[data-theme="dark"] .menu-item a.active,html[data-theme="dark"] .submenu a.active{background:#14532d!important;color:#bbf7d0!important}
 html[data-theme="dark"] .sidebar,html[data-theme="dark"] .sidebar-header{background:#0b1220!important}
@@ -1098,7 +1100,7 @@ html[data-theme="dark"] .metric-card--account #resellerBalanceGuidance{color:#e2
 
 html[data-theme="dark"] [style*="color:#0"],html[data-theme="dark"] [style*="color:#1"],html[data-theme="dark"] [style*="color:#2"],html[data-theme="dark"] [style*="color:#3"],html[data-theme="dark"] [style*="color:#4"],html[data-theme="dark"] [style*="color:#5"],html[data-theme="dark"] [style*="color:#6"],html[data-theme="dark"] [style*="color: #0"],html[data-theme="dark"] [style*="color: #1"],html[data-theme="dark"] [style*="color: #3"],html[data-theme="dark"] [style*="color: #4"],html[data-theme="dark"] [style*="color: #6"]{color:#e2e8f0!important}
 html[data-theme="dark"] [style*="background:#e"],html[data-theme="dark"] [style*="background:#f"],html[data-theme="dark"] [style*="background: #e"],html[data-theme="dark"] [style*="background: #f"],html[data-theme="dark"] [style*="background-color:#e"],html[data-theme="dark"] [style*="background-color:#f"]{background:#111827!important;background-color:#111827!important}
-html[data-theme="dark"] .card,html[data-theme="dark"] .card-body,html[data-theme="dark"] .card-header{background:#111827!important;color:#e2e8f0!important}
+html[data-theme="dark"] .card,html[data-theme="dark"] .card-body,html[data-theme="dark"] .card-header{background:#121d17!important;color:#edf2ee!important;border-color:#24382c!important}
 
 
 /* Dark mode round 4: automation gateway cards + hotspot profile surface */

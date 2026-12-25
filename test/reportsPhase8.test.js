@@ -186,3 +186,68 @@ test('Phase 8-3: buildUsageAnalyticsQuery supports zone_id/sub_zone_id filtering
   assert.ok(csv.includes('Zone,Sub-Zone'));
   assert.ok(csv.includes(',North,Sector A,'));
 });
+
+test('Phase 8-6A: hotspot popId=direct, CSV skips redundant queries & neutralizes leading-space formulas', async (t) => {
+  const normDirect = ctl.normalizeUsageQuery({ type: 'hotspot', popId: 'direct' }, 1);
+  assert.equal(normDirect.popId, 'direct');
+  const qDirect = ctl.buildUsageAnalyticsQuery(normDirect);
+  assert.match(qDirect.sql, /hb\.pop_id IS NULL/);
+  assert.ok(!qDirect.params.includes('direct'));
+
+  const csvWithSpace = ctl.buildUsageCsv([{
+    customer_id: 2, full_name: ' =CMD()', username: 'bob', account_status: 'active',
+    download_bytes: 1048576, upload_bytes: 524288, total_bytes: 1572864
+  }], 'pppoe');
+  assert.ok(csvWithSpace.includes('Account Status,Download,Upload,Total Used'));
+  assert.ok(csvWithSpace.includes("' =CMD()"));
+
+  let dbCalls = 0;
+  t.mock.method(db, 'query', async () => {
+    dbCalls++;
+    return { rows: [{ customer_id: 2, full_name: 'Bob', username: 'bob', account_status: 'active', download_bytes: 100, upload_bytes: 50, total_bytes: 150, active_days: 1, is_online: false }] };
+  });
+  const headers = {};
+  let sent = '';
+  const res = {
+    statusCode: 200,
+    setHeader(k, v) { headers[k] = v; },
+    send(body) { sent = body; return this; },
+    status(c) { this.statusCode = c; return this; },
+    json(p) { this.body = p; return this; }
+  };
+  await ctl.usageAnalytics({ query: { type: 'pppoe', period: 'today', format: 'csv' } }, res);
+  assert.equal(dbCalls, 1);
+  assert.match(headers['Content-Type'], /text\/csv/);
+  assert.ok(sent.includes('Bob'));
+});
+
+test('Phase 8-6A: tenant_admin access & /admin/reports/churn alias + churnService math & Asia/Dhaka LTV', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(serverSrc, /app\.get\("\/admin\/reports\/churn",requireRole\(\["super_admin","tenant_admin","admin"\]\)/);
+  assert.match(serverSrc, /app\.get\("\/admin\/reports\/growth-churn",requireRole\(\["super_admin","tenant_admin","admin"\]\)/);
+
+  const churnService = require('../services/churnService');
+  const seenSql = [];
+  const data = await churnService.getGrowthChurn(async (sql) => {
+    seenSql.push(sql);
+    if (sql.includes('WITH months AS')) {
+      return { rows: [{ month: '2026-12', new_customers: 5, left_customers: 8, active_at_start: 2 }] };
+    }
+    if (sql.includes('cohort_month')) {
+      return { rows: [{ cohort_month: '2026-12', joined: 10, retained: 8, still_active: 6 }] };
+    }
+    if (sql.includes('avg_lifetime_months')) {
+      return { rows: [{ arpu: 500, avg_lifetime_months: 4, active_customers: 6, left_customers: 2 }] };
+    }
+    return { rows: [] };
+  }, 1, { months: 6 });
+
+  assert.ok(data.months[0].churnPercent <= 100);
+  assert.equal(data.cohort[0].still_active, 6);
+  assert.equal(data.cohort[0].activePercent, 60);
+  assert.equal(data.cohort[0].retentionPercent, 80);
+  const ltvSql = seenSql.find((s) => s.includes('avg_lifetime_months'));
+  assert.match(ltvSql, /COALESCE\(left_at::date,\s*\(NOW\(\)\s+AT\s+TIME\s+ZONE\s+'Asia\/Dhaka'\)::date\)/i);
+});

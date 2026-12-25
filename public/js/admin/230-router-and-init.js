@@ -213,6 +213,10 @@
             }
             function readRoute() {
                 const path = window.location.pathname.replace(/\/+$/, '') || '/admin';
+                if (path === '/admin/reports/churn') {
+                    window.location.replace('/admin/reports/growth-churn' + location.search);
+                    return { view: 'dashboard' };
+                }
                 if (path === '/admin/hotspot') window.history.replaceState(window.history.state, '', '/admin/hotspot/dashboard' + location.search + location.hash);
                 const pathRoute = routeFromPath(path);
                 if (['network-servers','network-vlans-bridges','network-firewall'].includes(pathRoute?.view)) {

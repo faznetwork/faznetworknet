@@ -52,14 +52,40 @@
     "</div>";
   const section = (title, body) => '<h2 class="h6 p-3 mb-0 border-top rep-section-head">' + esc(title) + "</h2>" + body;
 
+  const csvSafe = (v) => {
+    const raw = String(v ?? "");
+    const s = /^[\s]*[=+\-@\t\r]/.test(raw) && !/^-\d+(\.\d+)?$/.test(raw.trim()) ? ("'" + raw) : raw;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const exportChurnCsv = (d) => {
+    const lines = [["Section", "Label / Month", "Col 1", "Col 2", "Col 3", "Col 4", "Col 5"].map(csvSafe).join(",")];
+    (d.months || []).forEach((m) => {
+      lines.push(["Monthly Churn", m.month, "New: " + (m.newCustomers ?? 0), "Left: " + (m.leftCustomers ?? 0), "Net: " + (m.netAdds ?? 0), "Churn %: " + (m.churnPercent ?? 0) + "%", "Active Start: " + (m.activeAtStart ?? 0)].map(csvSafe).join(","));
+    });
+    (d.cohort || []).forEach((c) => {
+      lines.push(["Cohort Retention", c.cohort_month, "Joined: " + (c.joined ?? 0), "Active: " + (c.still_active ?? 0) + " (" + (c.activePercent ?? 0) + "%)", "Not Left: " + (c.retained ?? 0) + " (" + (c.retentionPercent ?? 0) + "%)", "", ""].map(csvSafe).join(","));
+    });
+    (d.atRisk || []).forEach((c) => {
+      lines.push(["At-Risk Customer", c.full_name || c.username, "ID: " + (c.username || ""), "Score: " + (c.score ?? 0), "Package: " + (c.package_name || ""), "Phone: " + (c.whatsapp_phone || c.phone || ""), (c.reasons || []).join("; ")].map(csvSafe).join(","));
+    });
+    const blob = new Blob(["\ufeff" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "growth-churn-report.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  };
+
   async function render(opts) {
     const content = opts.content, metricsEl = opts.metrics, filtersEl = opts.filters;
+    const months = [3, 6, 12].includes(Number(opts.months)) ? Number(opts.months) : 6;
     await loadDict();
-    if (filtersEl) filtersEl.innerHTML = "";
     content.innerHTML = '<div class="empty">' + esc(t("churn_loading", "Loading growth / churn report…")) + "</div>";
     let d;
     try {
-      const r = await fetch("/api/reports/growth-churn", { credentials: "same-origin", headers: { Accept: "application/json" } });
+      const r = await fetch("/api/reports/growth-churn?months=" + months, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
       d = await r.json();
       if (!r.ok || d.success === false) throw new Error(d.message || "failed");
     } catch (e) {
@@ -77,9 +103,27 @@
       (bdCheck.byReason && bdCheck.byReason.length)
     );
     if (filtersEl) {
-      filtersEl.innerHTML = hasAnyData
-        ? ""
-        : '<span class="text-secondary small">' + esc(t("churn_no_data", "No data yet. History starts recording from now.")) + "</span>";
+      filtersEl.innerHTML =
+        '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2">' +
+          '<div class="d-flex align-items-center gap-2">' +
+            '<label class="form-label small fw-semibold mb-0" for="churnMonthsSelect">Window</label>' +
+            '<select id="churnMonthsSelect" class="form-select form-select-sm" style="width:auto">' +
+              '<option value="3"' + (months === 3 ? " selected" : "") + '>3 months</option>' +
+              '<option value="6"' + (months === 6 ? " selected" : "") + '>6 months</option>' +
+              '<option value="12"' + (months === 12 ? " selected" : "") + '>12 months</option>' +
+            '</select>' +
+            (hasAnyData ? "" : '<span class="text-secondary small ms-2">' + esc(t("churn_no_data", "No data yet. History starts recording from now.")) + "</span>") +
+          '</div>' +
+          '<div class="d-flex gap-2">' +
+            '<button type="button" class="btn btn-outline-secondary btn-sm" id="churnExportBtn"><i class="bi bi-download me-1"></i>CSV</button>' +
+            '<button type="button" class="btn btn-outline-secondary btn-sm" id="churnPrintBtn" title="Print"><i class="bi bi-printer"></i></button>' +
+          '</div>' +
+        '</div>';
+      document.getElementById("churnMonthsSelect")?.addEventListener("change", (ev) => {
+        void render({ ...opts, months: Number(ev.target.value) || 6 });
+      });
+      document.getElementById("churnExportBtn")?.addEventListener("click", () => exportChurnCsv(d));
+      document.getElementById("churnPrintBtn")?.addEventListener("click", () => window.print());
     }
     const cur = d.currentMonth || (d.months || [])[(d.months || []).length - 1] || {};
     if (metricsEl) {
@@ -130,33 +174,51 @@
           list.map((r) => [esc(fmtLabel ? fmtLabel(r.label) : r.label), esc(r.left_count)])) +
         mobileList(cards));
     };
-    html += '<div class="row g-0"><div class="col-12 col-lg-6">' + bdSection(t("churn_by_pop", "By POP"), bd.byPop, "POP") + "</div>" +
-      '<div class="col-12 col-lg-6">' + bdSection(t("churn_by_package", "By package"), bd.byPackage, t("churn_by_package", "By package")) + "</div>" +
-      '<div class="col-12 col-lg-6">' + bdSection(t("churn_by_reseller", "By reseller"), bd.byReseller, t("churn_by_reseller", "By reseller")) + "</div>" +
-      '<div class="col-12 col-lg-6">' + bdSection(t("churn_by_reason", "By reason"), bd.byReason, t("churn_by_reason", "By reason"), reasonLabel) + "</div></div>";
+    const hasAnyBreakdown = Boolean(
+      (bd.byPop && bd.byPop.length) ||
+      (bd.byPackage && bd.byPackage.length) ||
+      (bd.byReseller && bd.byReseller.length) ||
+      (bd.byReason && bd.byReason.length)
+    );
+    if (hasAnyBreakdown) {
+      html += '<div class="row g-0"><div class="col-12 col-lg-6">' + bdSection(t("churn_by_pop", "By POP"), bd.byPop, "POP") + "</div>" +
+        '<div class="col-12 col-lg-6">' + bdSection(t("churn_by_package", "By package"), bd.byPackage, t("churn_by_package", "By package")) + "</div>" +
+        '<div class="col-12 col-lg-6">' + bdSection(t("churn_by_reseller", "By reseller"), bd.byReseller, t("churn_by_reseller", "By reseller")) + "</div>" +
+        '<div class="col-12 col-lg-6">' + bdSection(t("churn_by_reason", "By reason"), bd.byReason, t("churn_by_reason", "By reason"), reasonLabel) + "</div></div>";
+    } else {
+      html += section("90-Day Churn Breakdown", '<div class="p-3 small text-secondary">No churned customers recorded in the last 90 days.</div>');
+    }
 
     const cohorts = d.cohort || [];
     const cohortCards = cohorts.map((c, idx) => {
       const joined = Number(c.joined || 0);
       const retained = Number(c.retained || 0);
+      const active = Number(c.still_active ?? retained);
+      const actPct = c.activePercent == null ? (joined > 0 ? Math.round((active / joined) * 10000) / 100 : 0) : Number(c.activePercent);
       const churned = Math.max(0, joined - retained);
-      const retPct = c.retentionPercent == null ? 0 : Number(c.retentionPercent);
       const retLabel = c.retentionPercent == null ? "—" : (c.retentionPercent + "%");
-      const pillCls = retPct >= 50 ? "rep-pill-pos" : "rep-pill-neg";
-      return '<article class="rep-mcard"><div class="rep-mcard-head"><div class="rep-mcard-idwrap"><div class="rep-rank-badge">#' + (idx + 1) + '</div><div class="rep-mcard-titles"><span class="rep-mcard-title">' + esc(c.cohort_month || "Not set") + '</span><div class="rep-mcard-sub">Cohort retention</div></div></div><span class="rep-pill ' + pillCls + '">' + esc(retLabel) + "</span></div>" +
-        donutBox(churned, retained, retLabel, t("churn_retained", "Retained"), "Churned", String(churned), t("churn_retained", "Retained"), String(retained)) +
-        specRows([[t("churn_joined", "Joined"), c.cohort_month || "Not set"], [t("churn_new_customers", "New customers"), String(joined)], [t("churn_retained", "Retained"), String(retained)], ["Still active", String(c.still_active ?? retained)]]) + "</article>";
+      const pillCls = actPct >= 50 ? "rep-pill-pos" : "rep-pill-neg";
+      return '<article class="rep-mcard"><div class="rep-mcard-head"><div class="rep-mcard-idwrap"><div class="rep-rank-badge">#' + (idx + 1) + '</div><div class="rep-mcard-titles"><span class="rep-mcard-title">' + esc(c.cohort_month || "Not set") + '</span><div class="rep-mcard-sub">Cohort retention</div></div></div><span class="rep-pill ' + pillCls + '">' + esc(actPct + "% Active") + "</span></div>" +
+        donutBox(churned, active, actPct + "%", "Active", "Left", String(churned), "Active", String(active)) +
+        specRows([[t("churn_joined", "Joined"), c.cohort_month || "Not set"], [t("churn_new_customers", "New customers"), String(joined)], ["Active", String(active) + " (" + actPct + "%)"], ["Not Left", String(retained) + " (" + retLabel + ")"]]) + "</article>";
     }).join("");
     html += section(t("churn_cohort", "Cohort retention"),
-      desktopTable([t("churn_joined", "Joined"), t("churn_new_customers", "New customers"), t("churn_retained", "Retained"), "%"],
-        cohorts.map((c) => [esc(c.cohort_month), esc(c.joined), esc(c.retained), esc(c.retentionPercent == null ? "—" : c.retentionPercent + "%")])) +
+      desktopTable([t("churn_joined", "Joined"), t("churn_new_customers", "New customers"), "Active", "Active %", "Not Left", "Not Left %"],
+        cohorts.map((c) => [
+          esc(c.cohort_month),
+          esc(c.joined),
+          esc(c.still_active ?? c.retained ?? 0),
+          esc((c.activePercent ?? 0) + "%"),
+          esc(c.retained ?? 0),
+          esc(c.retentionPercent == null ? "—" : c.retentionPercent + "%")
+        ])) +
       mobileList(cohortCards));
 
-    const ltvHeading = t("churn_ltv", "Estimated LTV") + " · " + t("churn_arpu", "ARPU / month") + " " + money(d.ltv?.arpu) +
-      " · " + t("churn_avg_lifetime", "Avg lifetime (months)") + " " + esc(d.ltv?.avgLifetimeMonths ?? "—") +
-      " · " + t("churn_winback", "Win-back (90 days)") + ": " + esc(d.winback90d?.messaged ?? 0) + " " + esc(t("churn_messaged", "Messaged")) +
-      " / " + esc(d.winback90d?.reactivated ?? 0) + " " + esc(t("churn_reactivated", "Reactivated"));
-    html += '<div class="rep-desktop-table-wrap"><h2 class="h6 p-3 mb-0 border-top">' + ltvHeading + "</h2></div>" +
+    html += '<div class="rep-desktop-table-wrap border-top p-3"><div class="row g-3">' +
+      '<div class="col-md-4"><div class="border rounded-3 p-3 h-100 churn-ltv-tile"><div class="small text-secondary">' + esc(t("churn_arpu", "ARPU / month")) + '</div><div class="fs-5 fw-bold mt-1">' + esc(money(d.ltv?.arpu)) + '</div></div></div>' +
+      '<div class="col-md-4"><div class="border rounded-3 p-3 h-100 churn-ltv-tile"><div class="small text-secondary">' + esc(t("churn_avg_lifetime", "Avg lifetime (months)")) + '</div><div class="fs-5 fw-bold mt-1">' + esc(d.ltv?.avgLifetimeMonths ?? "—") + '</div></div></div>' +
+      '<div class="col-md-4"><div class="border rounded-3 p-3 h-100 churn-ltv-tile"><div class="small text-secondary">' + esc(t("churn_winback", "Win-back (90 days)")) + '</div><div class="fs-5 fw-bold mt-1">' + esc(d.winback90d?.messaged ?? 0) + ' ' + esc(t("churn_messaged", "Messaged")) + ' · ' + esc(d.winback90d?.reactivated ?? 0) + ' ' + esc(t("churn_reactivated", "Reactivated")) + '</div></div></div>' +
+      '</div></div>' +
       '<h2 class="h6 p-3 mb-0 border-top rep-section-head rep-mobile-only">' + esc(t("churn_ltv", "Estimated LTV")) + " &amp; " + esc(t("churn_winback", "Win-back (90 days)")) + "</h2>" +
       mobileList('<article class="rep-mcard"><div class="rep-inset-box rep-inset-strip">' +
         '<div><div class="rep-kpi-lbl">' + esc(t("churn_ltv", "Estimated LTV")) + '</div><div class="rep-kpi-val is-accent">' + esc(money(d.ltv?.estimatedLtv)) + "</div></div>" +
@@ -185,10 +247,13 @@
     html += section(t("churn_at_risk", "At-risk customers"),
       desktopTable([t("churn_at_risk", "At-risk customers"), t("churn_risk_score", "Risk score"), t("churn_risk_reasons", "Why at risk"), t("churn_whatsapp", "WhatsApp")],
         atRiskList.map((c) => {
-          const digits = String(c.phone || "").replace(/\D/g, "");
+          const digits = String(c.whatsapp_phone || c.phone || "").replace(/\D/g, "");
           const intl = digits.startsWith("880") ? digits : digits.startsWith("0") ? "88" + digits : digits;
           const wa = intl ? '<a class="btn btn-sm btn-outline-success" target="_blank" rel="noopener" href="https://wa.me/' + esc(intl) + '"><i class="bi bi-whatsapp me-1"></i>' + esc(t("churn_whatsapp", "WhatsApp")) + "</a>" : "—";
-          return ["<b>" + esc(c.full_name || c.username) + "</b><br><small>" + esc(c.username) + " · " + esc(c.package_name || "") + "</small>",
+          const custName = c.id
+            ? '<a class="fw-semibold text-decoration-none" href="/admin/customers/' + encodeURIComponent(c.id) + '">' + esc(c.full_name || c.username) + "</a>"
+            : "<b>" + esc(c.full_name || c.username) + "</b>";
+          return [custName + "<br><small>" + esc(c.username) + " · " + esc(c.package_name || "") + "</small>",
             '<span class="badge text-bg-warning">' + esc(c.score) + "</span>",
             esc((c.reasons || []).join(", ")), wa];
         })) +
