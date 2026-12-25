@@ -4075,3 +4075,11 @@ html[data-theme="dark"] #view-main-dashboard .noc-panel .badge {
     & td[data-label] > * { grid-column: 2; }
   }
 }
+
+/* Subtle badge dark fix three 2026-12-25 (admin bundle, loads after tokens) */
+html[data-theme="dark"] .badge.text-bg-warning-subtle,
+html[data-theme="dark"] .text-warning-emphasis { background-color:#2a2410 !important; color:#e8c87e !important; }
+html[data-theme="dark"] .badge.text-bg-success-subtle,
+html[data-theme="dark"] .text-success-emphasis { background-color:#12261c !important; color:#52c496 !important; }
+html[data-theme="dark"] .badge.text-bg-primary-subtle,
+html[data-theme="dark"] .text-primary-emphasis { background-color:#18261f !important; color:#edf2ee !important; }
