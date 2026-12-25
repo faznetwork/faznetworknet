@@ -1303,3 +1303,11 @@ html[data-theme="dark"] .hero .btn:not(.btn-success):not(.btn-primary):not(.btn-
 html[data-theme="dark"] .hero code,
 html[data-theme="dark"] .hero .badge { color: #edf2ee !important; }
 html[data-theme="dark"] .badge { color: #edf2ee !important; }
+
+/* Subtle badge dark fix 2026-12-25 */
+html[data-theme="dark"] .text-bg-warning-subtle { background:#2a2410 !important; color:#e8c87e !important; border-color:#4a3f1a !important; }
+html[data-theme="dark"] .text-bg-success-subtle { background:#12261c !important; color:#52c496 !important; border-color:#1f4030 !important; }
+html[data-theme="dark"] .text-bg-primary-subtle { background:#18261f !important; color:#edf2ee !important; border-color:#24382c !important; }
+html[data-theme="dark"] .text-bg-danger-subtle { background:#2a1414 !important; color:#f0a3a3 !important; border-color:#4a2222 !important; }
+html[data-theme="dark"] .text-bg-info-subtle { background:#14201c !important; color:#9db3a6 !important; border-color:#24382c !important; }
+html[data-theme="dark"] .text-bg-secondary-subtle { background:#18261f !important; color:#9db3a6 !important; border-color:#24382c !important; }
