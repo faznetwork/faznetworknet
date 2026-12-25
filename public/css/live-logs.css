@@ -1,17 +1,17 @@
 .console-page {
   color-scheme: dark;
-  --bg: #08110f;
-  --panel: #101b18;
-  --border: #263832;
-  --text: #d1fae5;
-  --muted: #86a59a;
-  --green: #4ade80;
+  --bg: #0d1511;
+  --panel: #121d17;
+  --border: #24382c;
+  --text: #edf2ee;
+  --muted: #9db3a6;
+  --green: #52c496;
   --red: #f87171;
-  --yellow: #facc15;
+  --yellow: #e8c87e;
 }
 .console-page, .console-page * { box-sizing: border-box; }
 .console-page {
-  background: radial-gradient(ellipse at top, #123326 0, #08110f 52%);
+  background: radial-gradient(ellipse at top, #18261f 0, #0d1511 55%);
   color: var(--text);
   border-radius: 18px;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -21,7 +21,7 @@
 .console-page .eyebrow { font-size: .76rem; letter-spacing: .16em; font-weight: 800; color: var(--green); margin: 0 0 8px; }
 .console-page .page-header h1 { font-size: clamp(1.6rem, 3vw, 2.4rem); letter-spacing: -.035em; margin: 0; }
 .console-page .subtitle { color: var(--muted); margin: 9px 0 0; line-height: 1.6; }
-.console-page .console-card { border: 1px solid var(--border); background: rgba(11,19,17,.96); border-radius: 18px; box-shadow: 0 25px 70px #0005; overflow: hidden; }
+.console-page .console-card { border: 1px solid var(--border); background: #121d17; border-radius: 18px; box-shadow: 0 25px 70px #0005; overflow: hidden; }
 .console-page .deployment-header {
   display: grid;
   grid-template-columns: auto minmax(180px, 1fr) minmax(190px, auto);
@@ -29,7 +29,7 @@
   gap: 20px;
   padding: 16px;
   border-bottom: 1px solid var(--border);
-  background: linear-gradient(110deg, #13251e, #101a17 70%);
+  background: linear-gradient(110deg, #18261f, #121d17 70%);
 }
 .console-page .deployment-status { display: flex; align-items: center; }
 .console-page .deployment-pill { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #286343; border-radius: 999px; padding: 7px 12px; font-size: .82rem; font-weight: 800; white-space: nowrap; }

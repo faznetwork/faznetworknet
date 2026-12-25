@@ -1104,12 +1104,12 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .card-body,html[data-theme
 
 
 /* Dark mode round 4: automation gateway cards + hotspot profile surface */
-html[data-theme="dark"] .gateway-card,html[data-theme="dark"] #general-settings-panel-automation-call .gateway-card{background:#111827!important;color:#e2e8f0!important;border-color:#334155!important}
-html[data-theme="dark"] .gateway-card h1,html[data-theme="dark"] .gateway-card h2,html[data-theme="dark"] .gateway-card h3,html[data-theme="dark"] .gateway-card label,html[data-theme="dark"] .gateway-card .form-label{color:#f1f5f9!important}
-html[data-theme="dark"] [class*="hp-profiles"],html[data-theme="dark"] [class*="hp-profile"]{background:#111827!important;color:#e2e8f0!important;border-color:#334155!important}
-html[data-theme="dark"] [class*="hp-profiles"] h3,html[data-theme="dark"] [class*="hp-profiles"] td,html[data-theme="dark"] [class*="hp-profiles"] th{color:#f1f5f9!important;background:transparent!important}
-html[data-theme="dark"] .customer-avatar,html[data-theme="dark"] [class*="avatar"]{background:#1e3a5f!important;color:#fff!important}
-html[data-theme="dark"] .gateway-card .rounded-pill,html[data-theme="dark"] .gateway-card .rounded-pill span{color:#f1f5f9!important}
+html[data-theme="dark"] .gateway-card,html[data-theme="dark"] #general-settings-panel-automation-call .gateway-card{background:#121d17!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] .gateway-card h1,html[data-theme="dark"] .gateway-card h2,html[data-theme="dark"] .gateway-card h3,html[data-theme="dark"] .gateway-card label,html[data-theme="dark"] .gateway-card .form-label{color:#edf2ee!important}
+html[data-theme="dark"] [class*="hp-profiles"],html[data-theme="dark"] [class*="hp-profile"]{background:#121d17!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] [class*="hp-profiles"] h3,html[data-theme="dark"] [class*="hp-profiles"] td,html[data-theme="dark"] [class*="hp-profiles"] th{color:#edf2ee!important;background:transparent!important}
+html[data-theme="dark"] .customer-avatar,html[data-theme="dark"] [class*="avatar"]{background:#18261f!important;color:#e8c87e!important}
+html[data-theme="dark"] .gateway-card .rounded-pill,html[data-theme="dark"] .gateway-card .rounded-pill span{color:#edf2ee!important;background:#18261f!important;border-color:#24382c!important}
 
 html[data-theme="dark"] .btn-outline-dark{color:#f1f5f9!important;border-color:#64748b!important;background:transparent!important}
 html[data-theme="dark"] .btn-outline-dark:hover{background:#334155!important;color:#fff!important}

@@ -3,6 +3,24 @@
 
 /* --- extracted inline style block 12 --- */
 #smsHistorySelectPage.sms-history-select-control,#smsHistoryRows .sms-history-select-control{width:1.25rem;height:1.25rem;min-width:1.25rem;cursor:pointer;vertical-align:middle}#smsHistoryRows .sms-history-select-control{width:1.2rem;height:1.2rem}#smsHistoryDeleteSelectedBtn{font-size:1rem;min-height:40px}#smsHistoryDeleteSelectedBtn .badge{font-size:.9rem}
+@media(min-width:768px){.sms-history-msg-cell{min-width:220px;max-width:360px}.sms-history-detail-cell{min-width:180px;max-width:280px}}
+@media(max-width:767.98px){
+  #notificationHubTabs{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:6px;max-width:100%}
+  #notificationHubTabs::-webkit-scrollbar{display:none}
+  #notificationHubTabs .nav-item{flex:0 0 auto}
+  #notificationHubTabs .nav-link{white-space:nowrap}
+  .settings-mobile-stack-table{width:100%!important;min-width:0!important}
+  .settings-mobile-stack-table thead{display:none}
+  .settings-mobile-stack-table tbody,.settings-mobile-stack-table tr,.settings-mobile-stack-table td{display:block;width:100%;max-width:100%}
+  .settings-mobile-stack-table tr{background:#fafaf9;border:1px solid #e7e5e4;border-radius:12px;padding:10px 12px;margin-bottom:10px}
+  .settings-mobile-stack-table td{display:grid;grid-template-columns:minmax(90px,38%) minmax(0,1fr);align-items:start;column-gap:10px;padding:5px 0;border:0!important;text-align:right!important;word-break:break-word;overflow-wrap:anywhere}
+  .settings-mobile-stack-table td::before{content:attr(data-label);grid-column:1;font-size:.75rem;font-weight:600;color:#57534e;text-align:left}
+  .settings-mobile-stack-table td>*{grid-column:2;justify-self:end;text-align:right;max-width:100%}
+  .settings-mobile-stack-table td[colspan]{display:block;text-align:center!important}
+  .settings-mobile-stack-table td[colspan]::before{display:none}
+  :is(html[data-theme="dark"],[data-bs-theme="dark"]) .settings-mobile-stack-table tr{background:#121d17!important;border-color:#24382c!important;color:#edf2ee!important}
+  :is(html[data-theme="dark"],[data-bs-theme="dark"]) .settings-mobile-stack-table td::before{color:#9db3a6!important}
+}
 
 /* --- extracted inline style block 13 --- */
 /* Keep the desktop modal unchanged; let the mobile viewport scroll the dialog naturally. */

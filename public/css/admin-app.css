@@ -25,29 +25,46 @@
             font-weight: 500;
             letter-spacing: -0.02em;
         }
-        .billing-policy-tile{height:100%;display:flex;flex-direction:column;gap:10px;padding:18px 20px;border:1px solid #e5e7eb;border-radius:14px;background:#ffffff}
+        .billing-policy-tile{height:100%;display:flex;flex-direction:column;gap:10px;padding:18px 20px;border:1px solid #e7e5e4;border-radius:14px;background:#ffffff}
         .billing-policy-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-        .billing-policy-icon{display:grid;width:34px;height:34px;flex:0 0 34px;place-items:center;border-radius:10px;background:#e7f7ef;color:#0a7a4d;font-size:1rem}
-        .billing-pill{padding:3px 9px;border:1px solid #bfe9d4;border-radius:999px;background:#ecfdf5;color:#0a7a4d;font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
-        .billing-policy-value{font-family:var(--font-heading);font-size:1.12rem;font-weight:600;color:#17283d;letter-spacing:-.015em;line-height:1.3}
-        .billing-policy-desc{margin:0;color:#5b6b7e;font-size:.85rem;line-height:1.55}
-        .billing-policy-desc code{color:#0a7a4d;background:#ecfdf5;padding:1px 5px;border-radius:5px;font-size:.8rem}
-        .billing-grace{margin-top:16px;padding:20px;border:1px solid #e5e7eb;border-radius:14px;background:#fff}
-        .billing-grace-label{font-size:.92rem;font-weight:600;color:#17283d;margin-bottom:4px}
-        .billing-grace-desc{margin:0;color:#5b6b7e;font-size:.85rem;line-height:1.55}
-        .billing-stepper{display:inline-flex;align-items:center;gap:2px;padding:4px;border:1px solid #e5e7eb;border-radius:999px;background:#f6f7f5}
-        .billing-stepper button{width:38px;height:38px;border:0;border-radius:50%;background:#fff;color:#0a3d2e;font-size:1.15rem;line-height:1;box-shadow:0 1px 3px rgba(15,23,42,.12);cursor:pointer}
+        .billing-policy-icon{display:grid;width:34px;height:34px;flex:0 0 34px;place-items:center;border-radius:10px;background:#ecfdf5;color:#15803d;font-size:1rem}
+        .billing-pill{padding:3px 9px;border:1px solid #bbf7d0;border-radius:999px;background:#ecfdf5;color:#15803d;font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+        .billing-policy-value{font-family:var(--font-heading);font-size:1.12rem;font-weight:600;color:#1c1917;letter-spacing:-.015em;line-height:1.3}
+        .billing-policy-desc{margin:0;color:#57534e;font-size:.85rem;line-height:1.55}
+        .billing-policy-desc code{color:#15803d;background:#ecfdf5;padding:1px 5px;border-radius:5px;font-size:.8rem}
+        .billing-grace{margin-top:16px;padding:20px;border:1px solid #e7e5e4;border-radius:14px;background:#fafaf9}
+        .billing-grace-label{font-size:.92rem;font-weight:600;color:#1c1917;margin-bottom:4px}
+        .billing-grace-desc{margin:0;color:#57534e;font-size:.85rem;line-height:1.55}
+        .billing-stepper{display:inline-flex;align-items:center;gap:2px;padding:4px;border:1px solid #e7e5e4;border-radius:999px;background:#f5f5f4}
+        .billing-stepper button{width:38px;height:38px;border:0;border-radius:50%;background:#ffffff;color:#1c1917;font-size:1.15rem;line-height:1;box-shadow:0 1px 3px rgba(28,25,23,.12);cursor:pointer}
         .billing-stepper button:hover{background:#ecfdf5}
         .billing-stepper button:active{transform:scale(.96)}
         .billing-stepper button:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
-        .billing-stepper input{width:74px;border:0;background:transparent;text-align:center;font-size:1.15rem;font-weight:700;color:#17283d;font-variant-numeric:tabular-nums;outline:none;-moz-appearance:textfield}
+        .billing-stepper input{width:74px;border:0;background:transparent;text-align:center;font-size:1.15rem;font-weight:700;color:#1c1917;font-variant-numeric:tabular-nums;outline:none;-moz-appearance:textfield}
         .billing-stepper input::-webkit-outer-spin-button,.billing-stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-        .billing-stepper-unit{padding-right:12px;color:#65758b;font-size:.82rem;font-weight:600}
+        .billing-stepper-unit{padding-right:12px;color:#57534e;font-size:.82rem;font-weight:600}
         .billing-stepper-wrap{display:flex;align-items:center;gap:10px;justify-content:flex-end;flex-wrap:wrap}
-        .billing-stepper-range{color:#8a99ab;font-size:.75rem;white-space:nowrap}
-        .billing-preview{display:flex;gap:9px;align-items:flex-start;margin-top:16px;padding:11px 14px;border:1px solid #d1fae5;border-radius:11px;background:#ecfdf5;color:#14532d;font-size:.85rem;line-height:1.5}
-        .billing-preview i{flex:0 0 auto;margin-top:2px;color:#0a7a4d}
+        .billing-stepper-range{color:#78716c;font-size:.75rem;white-space:nowrap}
+        .billing-preview{display:flex;gap:9px;align-items:flex-start;margin-top:16px;padding:11px 14px;border:1px solid #bbf7d0;border-radius:11px;background:#ecfdf5;color:#14532d;font-size:.85rem;line-height:1.5}
+        .billing-preview i{flex:0 0 auto;margin-top:2px;color:#15803d}
         .billing-preview strong{font-weight:700}
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-policy-tile,
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-grace{background:#121d17;border-color:#24382c;color:#edf2ee}
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-policy-value,
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-grace-label,
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-stepper input{color:#edf2ee}
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-policy-desc,
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-grace-desc,
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-stepper-unit,
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-stepper-range{color:#9db3a6}
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-policy-icon,
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-pill,
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-policy-desc code{background:rgba(82,196,150,.16);color:#52c496;border-color:rgba(82,196,150,.34)}
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-stepper{background:#18261f;border-color:#24382c}
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-stepper button{background:#121d17;color:#e8c87e;box-shadow:none;border:1px solid #24382c}
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-stepper button:hover{background:#24382c}
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-preview{background:#18261f;border-color:#24382c;color:#edf2ee}
+        :is(html[data-theme="dark"],[data-bs-theme="dark"]) .billing-preview i{color:#e8c87e}
         @media(max-width:991.98px){.billing-stepper-wrap{justify-content:flex-start}}
         .business-overview{--bo-heading:'Outfit',var(--font-ui);margin:0 0 28px;padding:22px;border:1px solid #e1e7ee;border-radius:16px;background:#fff;box-shadow:0 5px 18px rgba(15,23,42,.035)}
         .business-overview-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px}
@@ -3013,6 +3030,24 @@ html[data-theme="dark"] :is(#view-hotspot-dashboard,#dynamicPageContent){
 
 /* --- extracted inline style block 12 --- */
 #smsHistorySelectPage.sms-history-select-control,#smsHistoryRows .sms-history-select-control{width:1.25rem;height:1.25rem;min-width:1.25rem;cursor:pointer;vertical-align:middle}#smsHistoryRows .sms-history-select-control{width:1.2rem;height:1.2rem}#smsHistoryDeleteSelectedBtn{font-size:1rem;min-height:40px}#smsHistoryDeleteSelectedBtn .badge{font-size:.9rem}
+@media(min-width:768px){.sms-history-msg-cell{min-width:220px;max-width:360px}.sms-history-detail-cell{min-width:180px;max-width:280px}}
+@media(max-width:767.98px){
+  #notificationHubTabs{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:6px;max-width:100%}
+  #notificationHubTabs::-webkit-scrollbar{display:none}
+  #notificationHubTabs .nav-item{flex:0 0 auto}
+  #notificationHubTabs .nav-link{white-space:nowrap}
+  .settings-mobile-stack-table{width:100%!important;min-width:0!important}
+  .settings-mobile-stack-table thead{display:none}
+  .settings-mobile-stack-table tbody,.settings-mobile-stack-table tr,.settings-mobile-stack-table td{display:block;width:100%;max-width:100%}
+  .settings-mobile-stack-table tr{background:#fafaf9;border:1px solid #e7e5e4;border-radius:12px;padding:10px 12px;margin-bottom:10px}
+  .settings-mobile-stack-table td{display:grid;grid-template-columns:minmax(90px,38%) minmax(0,1fr);align-items:start;column-gap:10px;padding:5px 0;border:0!important;text-align:right!important;word-break:break-word;overflow-wrap:anywhere}
+  .settings-mobile-stack-table td::before{content:attr(data-label);grid-column:1;font-size:.75rem;font-weight:600;color:#57534e;text-align:left}
+  .settings-mobile-stack-table td>*{grid-column:2;justify-self:end;text-align:right;max-width:100%}
+  .settings-mobile-stack-table td[colspan]{display:block;text-align:center!important}
+  .settings-mobile-stack-table td[colspan]::before{display:none}
+  :is(html[data-theme="dark"],[data-bs-theme="dark"]) .settings-mobile-stack-table tr{background:#121d17!important;border-color:#24382c!important;color:#edf2ee!important}
+  :is(html[data-theme="dark"],[data-bs-theme="dark"]) .settings-mobile-stack-table td::before{color:#9db3a6!important}
+}
 
 /* --- extracted inline style block 13 --- */
 /* Keep the desktop modal unchanged; let the mobile viewport scroll the dialog naturally. */
