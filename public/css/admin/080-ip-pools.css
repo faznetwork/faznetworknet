@@ -84,3 +84,53 @@
         @keyframes ipPoolModalIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
         @media(max-width:768px){.ip-pool-hero{padding:18px}.ip-pool-table{min-width:860px}.ip-pool-modal .modal-body{padding:16px}}
 
+        /* Dark Mode: Forest-Charcoal IPAM & IP Pools */
+        html[data-theme="dark"] .ipam-shell{background:#0d1511!important;color:#edf2ee!important;border-color:#24382c!important}
+        html[data-theme="dark"] .ipam-shell .ipam-hero,
+        html[data-theme="dark"] .ipam-shell .ipam-metric,
+        html[data-theme="dark"] .ipam-shell .ipam-section,
+        html[data-theme="dark"] .ipam-shell .ipam-pool-card,
+        html[data-theme="dark"] .ip-pool-hero,
+        html[data-theme="dark"] .ip-pool-stat,
+        html[data-theme="dark"] .ip-pool-card{background:#121d17!important;background-image:none!important;color:#edf2ee!important;border-color:#24382c!important;box-shadow:none!important}
+        html[data-theme="dark"] .ipam-shell .ipam-hero h3,
+        html[data-theme="dark"] .ipam-shell .ipam-metric strong,
+        html[data-theme="dark"] .ipam-shell .ipam-section-head h4,
+        html[data-theme="dark"] .ipam-shell .ipam-pool-head h4,
+        html[data-theme="dark"] .ipam-shell .ipam-pool-data code,
+        html[data-theme="dark"] .ipam-shell .ipam-pool-data strong,
+        html[data-theme="dark"] .ip-pool-stat .value{color:#edf2ee!important}
+        html[data-theme="dark"] .ipam-shell .ipam-loading,
+        html[data-theme="dark"] .ipam-shell .ipam-hero p,
+        html[data-theme="dark"] .ipam-shell .ipam-metric span,
+        html[data-theme="dark"] .ipam-shell .ipam-metric small,
+        html[data-theme="dark"] .ipam-shell .ipam-section-head p,
+        html[data-theme="dark"] .ipam-shell .ipam-type,
+        html[data-theme="dark"] .ipam-shell .ipam-pool-data span,
+        html[data-theme="dark"] .ipam-shell .ipam-muted,
+        html[data-theme="dark"] .ipam-shell .ipam-table-foot,
+        html[data-theme="dark"] .ipam-shell .ipam-empty{color:#9db3a6!important}
+        html[data-theme="dark"] .ipam-shell .ipam-eyebrow,
+        html[data-theme="dark"] .ipam-shell .ipam-live-note,
+        html[data-theme="dark"] .ipam-shell .ipam-table code{color:#52c496!important}
+        html[data-theme="dark"] .ipam-shell .ipam-section-head>span,
+        html[data-theme="dark"] .ipam-shell .ipam-pool-tag,
+        html[data-theme="dark"] .ipam-shell .ipam-table-foot,
+        html[data-theme="dark"] .ip-pool-id{background:#18261f!important;color:#edf2ee!important;border-color:#24382c!important}
+        html[data-theme="dark"] .ipam-shell .ipam-pool-actions,
+        html[data-theme="dark"] .ipam-shell .ipam-table-foot{border-color:#24382c!important}
+        html[data-theme="dark"] .ipam-shell .ipam-meter{background:#18261f!important}
+        html[data-theme="dark"] .ipam-shell .ipam-filters .form-control,
+        html[data-theme="dark"] .ipam-shell .ipam-filters .form-select{background:#18261f!important;color:#edf2ee!important;border-color:#24382c!important}
+        html[data-theme="dark"] .ipam-shell .ipam-filters .form-control::placeholder{color:#9db3a6!important}
+        html[data-theme="dark"] .ipam-shell .ipam-table,
+        html[data-theme="dark"] .ipam-shell .ipam-table tbody td,
+        html[data-theme="dark"] .ip-pool-table tbody td{background:#121d17!important;color:#edf2ee!important;border-color:#24382c!important}
+        html[data-theme="dark"] .ipam-shell .ipam-table thead th,
+        html[data-theme="dark"] .ip-pool-table thead th{background:#18261f!important;color:#9db3a6!important;border-color:#24382c!important}
+        html[data-theme="dark"] .ipam-shell .ipam-table tbody tr:hover td,
+        html[data-theme="dark"] .ip-pool-row:hover{background:#18261f!important}
+        html[data-theme="dark"] .ipam-shell .ipam-healthy{background:#12261c!important;color:#52c496!important;border-color:#1f4030!important}
+        html[data-theme="dark"] .ipam-shell .ipam-warning{background:#2a2410!important;color:#e8c87e!important;border-color:#4a3f1a!important}
+        html[data-theme="dark"] .ipam-shell .ipam-critical{background:#2a1414!important;color:#f0a3a3!important;border-color:#4a2222!important}
+

@@ -80,3 +80,26 @@
   }
 }
 
+@media (min-width: 992px) {
+  html[data-theme="dark"] #view-customer-filter .customer-live-table thead th,
+  html[data-theme="dark"] #view-customer-filter .customer-serial,
+  html[data-theme="dark"] #view-customer-filter .customer-profile-link,
+  html[data-theme="dark"] #view-customer-filter .customer-username,
+  html[data-theme="dark"] #view-customer-filter .customer-connection-value,
+  html[data-theme="dark"] #view-customer-filter .customer-validity-date {
+    color: #edf2ee !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .customer-phone,
+  html[data-theme="dark"] #view-customer-filter .customer-connection-meta {
+    color: #9db3a6 !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .customer-package {
+    background: #18261f !important;
+    color: #e8c87e !important;
+    border-color: #24382c !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .customer-live-table .customer-session {
+    color: #52c496 !important;
+  }
+}
+

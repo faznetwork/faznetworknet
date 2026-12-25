@@ -56,3 +56,40 @@ test("standalone report and settings views load tokens + theme bootstrap", () =>
   }
   assert.ok(reports.includes("Hind+Siliguri"), "reports.ejs loads Bengali font");
 });
+
+test("D1 + D2: zero legacy slate-navy hexes inside [data-theme=\"dark\"] blocks and voucher cards stay untouched", () => {
+  const SLATE_HEX = /#(?:0b1220|111827|0f172a|1e293b|334155|475569|64748b|94a3b8|cbd5e1|e2e8f0|f1f5f9|f8fafc)\b/i;
+
+  for (const rel of [
+    "public/css/faz-tokens.css",
+    "public/css/admin/250-dashboard-overrides.css",
+    "views/accounts.ejs",
+    "public/css/admin/080-ip-pools.css",
+  ]) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    const darkLines = src
+      .split(/\r?\n/)
+      .filter((line) => line.includes('data-theme="dark"') || (rel === "public/css/admin/250-dashboard-overrides.css" && line.includes("--strip")));
+    for (const line of darkLines) {
+      const brace = line.indexOf("{");
+      if (brace === -1 && !line.trim().startsWith("--")) continue;
+      const decl = brace !== -1 ? line.slice(brace) : line;
+      assert.doesNotMatch(decl, SLATE_HEX, `${rel} has slate hex in dark rule: ${line.trim()}`);
+    }
+  }
+
+  const headEjs = fs.readFileSync(path.join(root, "views/admin-sections/010-head.ejs"), "utf8");
+  assert.ok(headEjs.includes("prefers-color-scheme: dark") && headEjs.includes("addEventListener"), "010-head.ejs has live matchMedia listener");
+
+  const dashCss = fs.readFileSync(path.join(root, "public/css/admin/250-dashboard-overrides.css"), "utf8");
+  assert.ok(dashCss.includes("background: #0d1511;"), "250-dashboard-overrides.css uses Forest-Charcoal");
+
+  const accountsEjs = fs.readFileSync(path.join(root, "views/accounts.ejs"), "utf8");
+  assert.ok(accountsEjs.includes("html[data-theme=\"dark\"] #accMetrics.acc-charts {--surface:#121d17;--line:#24382c;--ink:#edf2ee;--muted:#9db3a6}"));
+
+  const ipPoolsCss = fs.readFileSync(path.join(root, "public/css/admin/080-ip-pools.css"), "utf8");
+  assert.ok(ipPoolsCss.includes('html[data-theme="dark"] .ipam-shell{background:#0d1511!important'));
+
+  const hotspotToolsCss = fs.readFileSync(path.join(root, "public/css/admin/060-mobile-drawer-and-hotspot-tools.css"), "utf8");
+  assert.ok(hotspotToolsCss.includes(".voucher-card.template-basic{background:#fff!important"), "voucher print cards stay white");
+});

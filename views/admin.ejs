@@ -3,7 +3,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <script>(function(){try{var t=localStorage.getItem('faz-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.dataset.theme=t;document.documentElement.setAttribute('data-bs-theme',t);}catch(e){document.documentElement.dataset.theme='light';document.documentElement.setAttribute('data-bs-theme','light');}})();</script>
+    <script>(function(){try{var t=localStorage.getItem('faz-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.dataset.theme=t;document.documentElement.setAttribute('data-bs-theme',t);if(window.matchMedia){var mq=window.matchMedia('(prefers-color-scheme: dark)');var onChange=function(e){var saved=null;try{saved=localStorage.getItem('faz-theme');}catch(err){}if(saved==='dark'||saved==='light')return;var next=e.matches?'dark':'light';document.documentElement.dataset.theme=next;document.documentElement.setAttribute('data-bs-theme',next);};if(mq.addEventListener)mq.addEventListener('change',onChange);else if(mq.addListener)mq.addListener(onChange);}}catch(e){document.documentElement.dataset.theme='light';document.documentElement.setAttribute('data-bs-theme','light');}})();</script>
     <meta charset="UTF-8">
 <meta name="color-scheme" content="light dark">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -17,8 +17,8 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="/css/hotspot-server-profiles.css?v=1">
     <script src="/js/i18n.js"></script>
-    <link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213-settings-p3-20261225-c360e-20261225">
-    <link rel="stylesheet" href="/css/admin-app.css?v=badge-dark2-20261225-voucher-gen-20261216-mk-noc-20261220-zone-canvas-modern-v2-subzone-customers-v1-canvas-actions-v2-mobile-ui-fix-20261220-dashboard-phase1-20261220-customer-toolbar-v1-dash-p2-20261220-customer-toolbar-v1-whitefix-20261220-customer-toolbar-v1-vibrant-20261221-olt-cards-20261221-payments-p2-v2-dashboard-charts-v1-hs-p3c-voucher-art2-vpn-hybrid-v2-mk-live-v4-settings-p3-20261225-dark-forest-b1-c360e-20261225-customer-toolbar-v1">
+    <link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213-dark-forest-d12-20261225">
+    <link rel="stylesheet" href="/css/admin-app.css?v=badge-dark2-20261225-voucher-gen-20261216-mk-noc-20261220-zone-canvas-modern-v2-subzone-customers-v1-canvas-actions-v2-mobile-ui-fix-20261220-dashboard-phase1-20261220-customer-toolbar-v1-dash-p2-20261220-customer-toolbar-v1-whitefix-20261220-customer-toolbar-v1-vibrant-20261221-olt-cards-20261221-payments-p2-v2-dashboard-charts-v1-hs-p3c-voucher-art2-vpn-hybrid-v2-mk-live-v4-settings-p3-20261225-dark-forest-d12-20261225-customer-toolbar-v1">
     <link rel="stylesheet" href="/css/vat-sections.css?v=vat-main-content-20261214">
 <script src="/js/date-format.js"></script>
 

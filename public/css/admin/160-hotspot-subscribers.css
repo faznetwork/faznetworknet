@@ -90,3 +90,44 @@
 .hotspot-all-users-view .hotspot-expiration-cell{min-width:190px}.hotspot-all-users-view .hotspot-expiration-cell .hotspot-exact-expiry{display:block}.hotspot-all-users-view .hotspot-expiration-cell .hotspot-validity-remaining{display:inline-flex}
 .hotspot-all-users-view .hotspot-mobile-card-bottom .hotspot-validity-remaining{display:inline-flex;margin-left:0}
 
+/* Dark Mode: Forest-Charcoal Hotspot Subscribers */
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-desktop-table-wrap,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-live-table tbody tr[data-hotspot-row],
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-live-table tbody tr.hotspot-user-row,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mobile-user-card,
+html[data-theme="dark"] .hotspot-profile-edit-modal .modal-content,
+html[data-theme="dark"] .hotspot-profile-edit-modal .modal-body{background:#121d17!important;color:#edf2ee!important;border-color:#24382c!important;outline-color:#24382c!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-live-table{background:#0d1511!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-live-table thead th,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-table-header th,
+html[data-theme="dark"] .hotspot-profile-edit-modal .modal-header,
+html[data-theme="dark"] .hotspot-profile-edit-modal .modal-footer{background:#18261f!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-live-table tbody tr[data-hotspot-row]>td,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-live-table tbody tr.hotspot-user-row>td{background:#121d17!important;color:#edf2ee!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-live-table tbody tr.hotspot-user-row:hover{background:#18261f!important;outline-color:#52c496!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-serial-pill,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mac-pill,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-package-badge,
+html[data-theme="dark"] .hotspot-profile-edit-modal .modal-body .alert,
+html[data-theme="dark"] .hotspot-profile-edit-modal .modal-footer .btn-secondary{background:#18261f!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-identity-cell strong,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-ip,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-exact-expiry,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mobile-identity>strong{color:#edf2ee!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-phone,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-uptime,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mobile-identity .small,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mobile-card-bottom{color:#9db3a6!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mobile-card-top,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mobile-action-dock{border-color:#24382c!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-desktop-status-badge,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mobile-status,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-validity-remaining.is-good{background:#12261c!important;color:#52c496!important;border-color:#1f4030!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-desktop-status-badge.is-offline,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mobile-status.is-offline,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-validity-remaining.is-neutral{background:#18261f!important;color:#9db3a6!important;border-color:#24382c!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-desktop-status-badge.is-expired,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-mobile-status.is-expired,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-validity-remaining.is-expired{background:#2a1414!important;color:#f0a3a3!important;border-color:#4a2222!important}
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-row-actions .btn{background:#18261f!important;border-color:#24382c!important}
+

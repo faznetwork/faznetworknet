@@ -14,13 +14,13 @@
   color: var(--ink);
 }
 html[data-theme="dark"] #view-main-dashboard {
-  --surface: #111827;
-  --line: #334155;
-  --ink: #fafaf9;
-  --muted: #b6c2d3;
-  --primary: #93c5fd;
-  --strip: #172845;
-  background: #0f172a;
+  --surface: #121d17;
+  --line: #24382c;
+  --ink: #edf2ee;
+  --muted: #9db3a6;
+  --primary: #52c496;
+  --strip: #18261f;
+  background: #0d1511;
 }
 #view-main-dashboard .business-overview {
   margin: 0 0 16px;

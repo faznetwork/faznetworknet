@@ -199,3 +199,23 @@
         .dashboard-module-icon{font-size:1.45rem;line-height:1.3}
         .dashboard-module-card .small{line-height:1.5}
         .dashboard-module-card:focus-visible{outline:3px solid #10b981;outline-offset:2px}
+
+/* Dark Mode: Forest-Charcoal */
+html[data-theme="dark"] .sticky-device-actions{background:#121d17!important;border-top-color:#24382c!important}
+html[data-theme="dark"] .sidebar{background-color:#0d1511!important;color:#edf2ee!important;border-right-color:#24382c!important;scrollbar-color:#24382c transparent}
+html[data-theme="dark"] .sidebar::-webkit-scrollbar-track{background:#0d1511}
+html[data-theme="dark"] .sidebar::-webkit-scrollbar-thumb{background:#24382c}
+html[data-theme="dark"] .sidebar-header{background-color:#0d1511!important;color:#edf2ee!important;border-bottom-color:#24382c!important}
+html[data-theme="dark"] .sidebar-header .brand-lockup{color:#edf2ee!important}
+html[data-theme="dark"] .sidebar-header .btn-sidebar-close{color:#9db3a6!important}
+html[data-theme="dark"] .sidebar-header .btn-sidebar-close:hover{color:#edf2ee!important}
+html[data-theme="dark"] .lang-switcher{background-color:#121d17!important;color:#9db3a6!important;border-bottom-color:#24382c!important}
+html[data-theme="dark"] .lang-switcher select,
+html[data-theme="dark"] .lang-switcher select option{background-color:#18261f!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] .dashboard-section-divider{border-top-color:#24382c!important}
+html[data-theme="dark"] .dashboard-resource-card{border-color:#24382c!important}
+html[data-theme="dark"] .dashboard-resource-card .card-custom-header{background:#18261f!important;border-bottom-color:#24382c!important}
+html[data-theme="dark"] .dashboard-round-button{background:#121d17!important;color:#edf2ee!important;border-color:#24382c!important;box-shadow:none!important}
+html[data-theme="dark"] .dashboard-round-hint{color:#9db3a6!important}
+html[data-theme="dark"] .dashboard-module-card{background:#121d17!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] .dashboard-module-card:hover{border-color:#52c496!important;color:#edf2ee!important}
