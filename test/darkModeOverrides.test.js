@@ -124,4 +124,10 @@ test("D3: all standalone views synced off darkfix4, no color-scheme:light lock, 
       assert.doesNotMatch(decl, SLATE_HEX, `${rel} has slate hex in dark rule: ${line.trim()}`);
     }
   }
+
+  const mcCss = fs.readFileSync(path.join(root, "public/css/admin/170-mobile-customer-cards.css"), "utf8");
+  assert.ok(mcCss.includes('html[data-theme="dark"] #view-customer-filter .mc-session-status.is-online'));
+  assert.ok(mcCss.includes('html[data-theme="dark"] #view-customer-filter .mc-actions .mc-sync'));
+  assert.ok(mcCss.includes('html[data-theme="dark"] #view-customer-filter .mc-actions .mc-view'));
+  assert.ok(mcCss.includes("border-top-color: #24382c !important"));
 });

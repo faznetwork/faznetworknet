@@ -2965,6 +2965,66 @@ html[data-theme="dark"] .hotspot-all-users-view .hotspot-row-actions .btn{backgr
 #view-customer-filter .mc-actions .mc-pay{background:#059669!important;color:#fff!important;border-color:#047857!important}
 }
 
+/* Dark Mode: Forest-Charcoal Mobile Customer Cards */
+@media (max-width: 767.98px) {
+  html[data-theme="dark"] #view-customer-filter .customer-live-table tbody tr[data-customer-row] {
+    background: #121d17 !important;
+    border-color: #24382c !important;
+    box-shadow: none !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .customer-live-table tbody tr[data-customer-row] > td.mobile-customer-card-cell {
+    background: #121d17 !important;
+    color: #edf2ee !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-head {
+    border-bottom-color: #24382c !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-telemetry-grid {
+    background: #18261f !important;
+    border-color: #24382c !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-mac {
+    border-top-color: #24382c !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-live.online,
+  html[data-theme="dark"] #view-customer-filter .mc-session-status.is-online {
+    background: rgba(82, 196, 150, 0.16) !important;
+    color: #52c496 !important;
+    border: 1px solid rgba(82, 196, 150, 0.35) !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-live.offline,
+  html[data-theme="dark"] #view-customer-filter .mc-session-status.is-offline {
+    background: rgba(232, 200, 126, 0.14) !important;
+    color: #e8c87e !important;
+    border: 1px solid rgba(232, 200, 126, 0.32) !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-package {
+    background: #2a2410 !important;
+    color: #e8c87e !important;
+    border-color: #4a3f1a !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-actions .mc-sync {
+    background: #18261f !important;
+    border-color: #24382c !important;
+    color: #52c496 !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-actions .mc-view {
+    background: #18261f !important;
+    border-color: #24382c !important;
+    color: #edf2ee !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-actions .mc-edit {
+    background: #18261f !important;
+    border-color: #24382c !important;
+    color: #e8c87e !important;
+  }
+  html[data-theme="dark"] #view-customer-filter .mc-actions .mc-delete {
+    background: #18261f !important;
+    border-color: #24382c !important;
+    color: #f0a3a3 !important;
+  }
+}
+
 /* --- extracted inline style block 10 --- */
 .hotspot-subnav{display:flex;gap:.45rem;align-items:center;overflow-x:auto;white-space:nowrap;padding:.55rem;margin:0 0 1rem;background:#fff;border:1px solid #e5e7eb;border-radius:14px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
 .hotspot-subnav .hotspot-subnav-link{flex:0 0 auto;display:inline-flex;align-items:center;gap:.4rem;border:1px solid #e5e7eb;border-radius:999px;background:#f6f7f5;color:#334155;padding:.55rem .8rem;font-size:.82rem;font-weight:650;text-decoration:none;min-height:38px}
