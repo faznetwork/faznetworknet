@@ -2040,7 +2040,9 @@
                 +'<div class="offcanvas-body px-3 px-sm-4" style="overflow-x:hidden;word-break:break-word;overflow-wrap:anywhere"><div class="small text-muted mb-2 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(onuMac||'')+(customerLabel?' · '+escapeHtml(customerLabel):'')+'</div>'
                 +'<div id="oltOnuDrawerBody"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>'
                 +'<div id="oltOnuSignalHistoryBox" class="mt-3 p-2.5 rounded-3 border" style="background:var(--faz-surface-muted);border-color:var(--faz-border)!important"><div class="d-flex justify-content-between align-items-center mb-1"><span class="small fw-semibold" style="color:var(--faz-text)">7-Day RX Signal Trend</span><span class="small" style="color:var(--faz-text-muted)" id="oltOnuSignalSummary">Loading…</span></div><div id="oltOnuSignalChartWrap" class="small" style="color:var(--faz-text-muted)"></div></div>'
-                +'<hr><div class="d-flex flex-wrap gap-2">'
+                +'<div class="mt-3 p-2.5 rounded-3 border" style="background:var(--faz-surface-muted);border-color:var(--faz-border)!important"><label class="form-label small fw-semibold mb-1" for="oltOnuDescInput" style="color:var(--faz-text)">ONU Description</label><div class="input-group input-group-sm"><input type="text" id="oltOnuDescInput" class="form-control" maxlength="32" placeholder="Enter ONU description (max 32 chars)"><button type="button" class="btn btn-outline-primary" id="oltOnuDescSaveBtn"'+(hasSshCaps?'':' disabled')+'>Save</button></div><div class="small mt-1" style="color:var(--faz-text-muted)">Letters, numbers, spaces, <code>_</code>, <code>.</code>, <code>-</code> (blank clears).</div></div>'
+                +'<hr><div id="oltOnuDrawerStatus" class="small mb-2 text-break" style="word-break:break-word;overflow-wrap:anywhere" role="status"></div>'
+                +'<div class="d-flex flex-wrap gap-2">'
                 +'<button type="button" class="btn btn-sm btn-warning" id="oltOnuInstantRebootBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_instant_reboot','Instant Reboot'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-warning" id="oltOnuRebootBtn" disabled>'+escapeHtml(mt('olt_schedule_reboot','Schedule Reboot'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuResetBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_reset_onu','Reset ONU'))+'</button>'
@@ -2052,12 +2054,55 @@
                 +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuAccessBtn" title="'+escapeHtml(customerId?'Open customer router remote web UI':'Bind a customer to use Access Router')+'"'+(customerId?'':' disabled')+'>'+escapeHtml(mt('olt_access_router','Access Router'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuTempLinkBtn" title="'+escapeHtml(customerId?'Create temporary customer router link':'Bind a customer to use Router Temp Link')+'"'+(customerId?'':' disabled')+'>'+escapeHtml(mt('olt_router_temp_link','Router Temp Link'))+'</button>'
                 +'</div>'+(customerId?'':'<div class="small text-muted mt-2">'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access Router.'))+'</div>')
-                +'<div id="oltOnuDrawerStatus" class="small mt-3 text-break" style="word-break:break-word;overflow-wrap:anywhere" role="status"></div></div></div>';
+                +'</div></div>';
             document.body.appendChild(wrap.firstElementChild);
             const drawerEl=document.getElementById('oltOnuDrawer');
             if(window.bootstrap)new window.bootstrap.Offcanvas(drawerEl).show();
-            const status=html=>{const el=document.getElementById('oltOnuDrawerStatus');if(el)el.innerHTML=html;};
-            const actionBtns=['#oltOnuInstantRebootBtn','#oltOnuRebootBtn','#oltOnuResetBtn','#oltOnuDeregisterBtn','#oltOnuEnableBtn','#oltOnuDisableBtn'].map(s=>drawerEl.querySelector(s)).filter(Boolean);
+            const status=html=>{
+                const el=document.getElementById('oltOnuDrawerStatus');
+                if(el){
+                    el.innerHTML=html;
+                    if(html)el.scrollIntoView({behavior:'smooth',block:'nearest'});
+                }
+            };
+            const actionBtns=['#oltOnuInstantRebootBtn','#oltOnuRebootBtn','#oltOnuResetBtn','#oltOnuDeregisterBtn','#oltOnuEnableBtn','#oltOnuDisableBtn','#oltOnuDescSaveBtn'].map(s=>drawerEl.querySelector(s)).filter(Boolean);
+            const refreshDrawerDetail=async()=>{
+                try{
+                    const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/onu-detail?onuId='+encodeURIComponent(onuId),{timeout:20000});
+                    if(!d||d.success===false||!drawerEl.isConnected)return;
+                    const o=d.onu||{};
+                    const caps=d.capabilities||{};
+                    if (o.found !== false) {
+                        if (caps.instant_reboot === true) {
+                            drawerEl.querySelector('#oltOnuInstantRebootBtn').disabled=false;
+                            const descBtn=drawerEl.querySelector('#oltOnuDescSaveBtn');
+                            if(descBtn)descBtn.disabled=false;
+                        }
+                        if (caps.scheduled_reboot === true) drawerEl.querySelector('#oltOnuRebootBtn').disabled=false;
+                        if (caps.reset_onu === true) drawerEl.querySelector('#oltOnuResetBtn').disabled=false;
+                        if (caps.deregister_onu === true) drawerEl.querySelector('#oltOnuDeregisterBtn').disabled=false;
+                        if (caps.enable_onu === true) drawerEl.querySelector('#oltOnuEnableBtn').disabled=false;
+                        if (caps.disable_onu === true) drawerEl.querySelector('#oltOnuDisableBtn').disabled=false;
+                    }
+                    const descInput=drawerEl.querySelector('#oltOnuDescInput');
+                    if(descInput&&document.activeElement!==descInput&&o.description!=null)descInput.value=String(o.description);
+                    const row=(label,value)=>'<div class="d-flex justify-content-between align-items-start gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">'+escapeHtml(label)+'</span><strong class="text-end text-break" style="word-break:break-word;overflow-wrap:anywhere;min-width:0">'+escapeHtml(value==null||value===''?'—':String(value))+'</strong></div>';
+                    const offlineBadge=o.status&&String(o.status).toLowerCase()!=='online'?oltOfflineBadgeHtml(o.offlineReason||o.offline_reason,o.status):'';
+                    const body=document.getElementById('oltOnuDrawerBody');
+                    if(body)body.innerHTML=o.found===false
+                        ?'<div class="alert alert-warning py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_onu_not_found','ONU not found in live OPM data.'))+'</div>'
+                        :row('PON',o.ponPort)+row('MAC',o.onuMac)
+                         +row('Description',o.description)
+                         +'<div class="d-flex justify-content-between align-items-center gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">VLAN</span>'+(o.vlanId?'<span class="badge bg-secondary-subtle text-secondary-emphasis border">VLAN '+escapeHtml(String(o.vlanId))+'</span>':'<strong class="text-end">—</strong>')+'</div>'
+                         +(offlineBadge?'<div class="d-flex justify-content-between align-items-center gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">State</span><span>'+offlineBadge+'</span></div>':'')
+                         +row(mt('olt_rx','RX Power'),o.rxPowerDbm!=null?o.rxPowerDbm+' dBm':null)
+                         +row(mt('olt_tx','TX Power'),o.txPowerDbm!=null?o.txPowerDbm+' dBm':null)
+                         +row(mt('olt_distance','Distance'),o.distanceM!=null?o.distanceM+' m':null)
+                         +row(mt('olt_temperature','Temperature'),o.temperatureC!=null?o.temperatureC+' °C':null)
+                         +row(mt('olt_voltage','Voltage'),o.voltageV!=null?o.voltageV+' V':null)
+                         +row(mt('olt_bias','TX Bias'),o.biasMa!=null?o.biasMa+' mA':null);
+                }catch(_){}
+            };
             const write=async(path,body,opts)=>{
                 const confirm=await oltConfirmModal(opts);
                 if(confirm===null||confirm===false)return;
@@ -2068,12 +2113,32 @@
                     const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,onuId,onuMac,confirm:opts.typedWord?confirm:undefined}),timeout:20000});
                     if(!d||d.success===false)throw new Error(d?.message||'OLT action failed.');
                     status('<div class="alert alert-success py-2 px-3 mb-0"><i class="bi bi-check-circle me-1"></i><strong>Success:</strong> '+escapeHtml(d.result?.message||mt('olt_action_done','Done.'))+'</div>');
+                    void refreshDrawerDetail();
+                    if(document.getElementById('ontTableBody'))void loadOltManagement('onts');
                 }catch(error){
                     status('<div class="alert alert-danger py-2 px-3 mb-0"><i class="bi bi-exclamation-triangle me-1"></i><strong>Failed:</strong> '+escapeHtml(error.message||'OLT action failed.')+'</div>');
                 }finally{
                     actionBtns.forEach((b,i)=>{b.disabled=prevDisabled[i];});
                 }
             };
+            document.getElementById('oltOnuDescSaveBtn')?.addEventListener('click',async()=>{
+                const input=document.getElementById('oltOnuDescInput');
+                const desc=input?input.value.trim():'';
+                const prevDisabled=actionBtns.map(b=>b.disabled);
+                actionBtns.forEach(b=>{b.disabled=true;});
+                status('<div class="alert alert-info py-2 px-3 mb-0 d-flex align-items-center gap-2"><span class="spinner-border spinner-border-sm flex-shrink-0"></span><span>Updating ONU description on OLT…</span></div>');
+                try{
+                    const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/onu/description',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({onuId,onuMac,description:desc}),timeout:20000});
+                    if(!d||d.success===false)throw new Error(d?.message||'Failed to update description.');
+                    status('<div class="alert alert-success py-2 px-3 mb-0"><i class="bi bi-check-circle me-1"></i><strong>Success:</strong> '+escapeHtml(d.result?.message||'ONU description updated.')+'</div>');
+                    void refreshDrawerDetail();
+                    if(document.getElementById('ontTableBody'))void loadOltManagement('onts');
+                }catch(error){
+                    status('<div class="alert alert-danger py-2 px-3 mb-0"><i class="bi bi-exclamation-triangle me-1"></i><strong>Failed:</strong> '+escapeHtml(error.message||'Failed to update description.')+'</div>');
+                }finally{
+                    actionBtns.forEach((b,i)=>{b.disabled=prevDisabled[i];});
+                }
+            });
             const ponLabel=String(onuId||'').split(':')[0]||'PON';
             document.getElementById('oltOnuInstantRebootBtn')?.addEventListener('click',()=>void write('onu/reboot',{mode:'instant'},{title:mt('olt_instant_reboot','Instant Reboot ONU'),message:onuId+' ('+ponLabel+') — Immediately reboots this ONU via SSH CLI. The subscriber connection will drop for ~60 seconds.'}));
             document.getElementById('oltOnuRebootBtn')?.addEventListener('click',()=>void write('onu/reboot',{mode:'scheduled'},{title:mt('olt_schedule_reboot','Schedule ONU reboot'),message:onuId+' ('+ponLabel+') — '+mt('olt_reboot_onu_msg','Save a scheduled reboot for this ONU in Web UI?')}));
@@ -2092,19 +2157,27 @@
                 if (!drawerEl.isConnected) return;
                 const caps=d.capabilities||{};
                 if (o.found !== false) {
-                    if (caps.instant_reboot === true) drawerEl.querySelector('#oltOnuInstantRebootBtn').disabled=false;
+                    if (caps.instant_reboot === true) {
+                        drawerEl.querySelector('#oltOnuInstantRebootBtn').disabled=false;
+                        const descBtn=drawerEl.querySelector('#oltOnuDescSaveBtn');
+                        if(descBtn)descBtn.disabled=false;
+                    }
                     if (caps.scheduled_reboot === true) drawerEl.querySelector('#oltOnuRebootBtn').disabled=false;
                     if (caps.reset_onu === true) drawerEl.querySelector('#oltOnuResetBtn').disabled=false;
                     if (caps.deregister_onu === true) drawerEl.querySelector('#oltOnuDeregisterBtn').disabled=false;
                     if (caps.enable_onu === true) drawerEl.querySelector('#oltOnuEnableBtn').disabled=false;
                     if (caps.disable_onu === true) drawerEl.querySelector('#oltOnuDisableBtn').disabled=false;
                 }
+                const descInput=drawerEl.querySelector('#oltOnuDescInput');
+                if(descInput&&o.description!=null)descInput.value=String(o.description);
                 const row=(label,value)=>'<div class="d-flex justify-content-between align-items-start gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">'+escapeHtml(label)+'</span><strong class="text-end text-break" style="word-break:break-word;overflow-wrap:anywhere;min-width:0">'+escapeHtml(value==null||value===''?'—':String(value))+'</strong></div>';
                 const offlineBadge=o.status&&String(o.status).toLowerCase()!=='online'?oltOfflineBadgeHtml(o.offlineReason||o.offline_reason,o.status):'';
                 const body=document.getElementById('oltOnuDrawerBody');
                 if(body)body.innerHTML=o.found===false
                     ?'<div class="alert alert-warning py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_onu_not_found','ONU not found in live OPM data.'))+'</div>'
                     :row('PON',o.ponPort)+row('MAC',o.onuMac)
+                     +row('Description',o.description)
+                     +'<div class="d-flex justify-content-between align-items-center gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">VLAN</span>'+(o.vlanId?'<span class="badge bg-secondary-subtle text-secondary-emphasis border">VLAN '+escapeHtml(String(o.vlanId))+'</span>':'<strong class="text-end">—</strong>')+'</div>'
                      +(offlineBadge?'<div class="d-flex justify-content-between align-items-center gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">State</span><span>'+offlineBadge+'</span></div>':'')
                      +row(mt('olt_rx','RX Power'),o.rxPowerDbm!=null?o.rxPowerDbm+' dBm':null)
                      +row(mt('olt_tx','TX Power'),o.txPowerDbm!=null?o.txPowerDbm+' dBm':null)
@@ -2535,6 +2608,7 @@
             const warnCount=allOnus.filter(o=>classify(o.rxPowerDbm,o.status).tier==='warning').length;
             const critCount=allOnus.filter(o=>{const t=classify(o.rxPowerDbm,o.status).tier;return t==='critical'||t==='overload';}).length;
             const ponPorts=[...new Set(allOnus.map(o=>o.ponPort).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+            const vlanIds=[...new Set(allOnus.map(o=>o.vlanId).filter(v=>v!=null&&Number(v)>0).map(Number))].sort((a,b)=>a-b);
 
             dynamic.innerHTML=`<section class="admin-view p-3" id="ontInformationView">
               <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
@@ -2567,13 +2641,14 @@
                   <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterHealth">Signal Health</label><select id="ontFilterHealth" class="form-select form-select-sm"><option value="">All</option><option value="good">Good</option><option value="warning">Warning</option><option value="critical">Critical / Loss</option><option value="overload">Overload</option><option value="unknown">No OPM data</option></select></div>
                   <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterZone">Customer Zone</label><select id="ontFilterZone" class="form-select form-select-sm"><option value="">All Zones</option>${customerZones.map(z=>'<option value="'+esc(z.id)+'">'+esc(z.name)+'</option>').join('')}</select></div>
                   <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterSubZone">Sub-Zone</label><select id="ontFilterSubZone" class="form-select form-select-sm"><option value="">All Sub-Zones</option></select></div>
-                  <div class="col-12 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontSearch">Search</label><input id="ontSearch" type="search" class="form-control form-control-sm" placeholder="ONU ID, MAC, or Customer…"></div>
+                  <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterVlan">VLAN</label><select id="ontFilterVlan" class="form-select form-select-sm"><option value="">All VLANs</option>${vlanIds.map(v=>'<option value="'+esc(String(v))+'">VLAN '+esc(String(v))+'</option>').join('')}</select></div>
+                  <div class="col-12 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontSearch">Search</label><input id="ontSearch" type="search" class="form-control form-control-sm" placeholder="ONU ID, MAC, Desc, or Customer…"></div>
                 </div>
               </div></div>
               <div class="card border-0 shadow-sm"><div class="card-body p-0">
                 <div class="d-none d-md-block">
                   <table class="table table-sm table-hover align-middle mb-0 ont-desktop-table">
-                    <thead class="table-light"><tr><th>ONU / PON</th><th>MAC</th><th>Customer</th><th>Status</th><th>Optical (RX / TX)</th><th>Health / Seen</th><th></th></tr></thead>
+                    <thead class="table-light"><tr><th>ONU / PON</th><th>MAC / VLAN</th><th>Customer</th><th>Status</th><th>Optical (RX / TX)</th><th>Health / Seen</th><th></th></tr></thead>
                     <tbody id="ontTableBody"></tbody>
                   </table>
                 </div>
@@ -2612,12 +2687,14 @@
                 const fHealth=document.getElementById('ontFilterHealth')?.value||'';
                 const fZone=document.getElementById('ontFilterZone')?.value||'';
                 const fSubZone=document.getElementById('ontFilterSubZone')?.value||'';
+                const fVlan=document.getElementById('ontFilterVlan')?.value||'';
                 const q=(document.getElementById('ontSearch')?.value||'').trim().toLowerCase();
                 const filtered=allOnus.filter(o=>{
                     if(fOlt&&String(o.oltDeviceId)!==fOlt)return false;
                     if(fPon&&String(o.ponPort||'')!==fPon)return false;
                     if(fZone&&String(o.customer?.zoneId||'')!==fZone)return false;
                     if(fSubZone&&String(o.customer?.subZoneId||'')!==fSubZone)return false;
+                    if(fVlan&&String(o.vlanId||'')!==fVlan)return false;
                     const st=String(o.status||'').toLowerCase();
                     if(fStatus==='online'&&st!=='online')return false;
                     if(fStatus==='offline'&&st==='online')return false;
@@ -2630,7 +2707,7 @@
                     if(activeChip==='high_rx'&&b.key!=='high_rx')return false;
                     if(activeChip==='unbound'&&o.customer)return false;
                     if(q){
-                        const hay=[o.onuId,o.onuMac,o.ponPort,o.oltDeviceName,o.customer?.fullName,o.customer?.username,o.customer?.id].filter(Boolean).join(' ').toLowerCase();
+                        const hay=[o.onuId,o.onuMac,o.ponPort,o.oltDeviceName,o.description,o.vlanId?'vlan '+o.vlanId:'',o.customer?.fullName,o.customer?.username,o.customer?.id].filter(Boolean).join(' ').toLowerCase();
                         if(!hay.includes(q))return false;
                     }
                     return true;
@@ -2656,9 +2733,11 @@
                     const seen=o.observedAt?new Date(o.observedAt).toLocaleString():'—';
                     const bm=bucketMeta(o.rxPowerDbm,o.status);
                     const rxPill='<span class="badge rounded-pill border text-dark bg-white"><span class="rounded-circle d-inline-block me-1" style="width:7px;height:7px;background:'+bm.color+'"></span>'+esc(rxText)+'</span>';
+                    const vlanBadge=o.vlanId?'<span class="badge bg-secondary-subtle text-secondary-emphasis border ms-1">VLAN '+esc(String(o.vlanId))+'</span>':'';
+                    const descLine=o.description?'<div class="small text-muted text-truncate" style="max-width:200px" title="'+esc(o.description)+'">'+esc(o.description)+'</div>':'';
                     return '<tr>'
-                        +'<td class="ont-wrap-cell"><span class="font-monospace fw-semibold">'+esc(o.onuId||'—')+'</span><div class="small text-muted">'+esc([o.ponPort,o.oltDeviceName].filter(Boolean).join(' · '))+'</div></td>'
-                        +'<td class="font-monospace small">'+esc(o.onuMac||'—')+'</td>'
+                        +'<td class="ont-wrap-cell"><span class="font-monospace fw-semibold">'+esc(o.onuId||'—')+'</span><div class="small text-muted">'+esc([o.ponPort,o.oltDeviceName].filter(Boolean).join(' · '))+'</div>'+descLine+'</td>'
+                        +'<td class="font-monospace small">'+esc(o.onuMac||'—')+(vlanBadge?'<div class="mt-0.5">'+vlanBadge+'</div>':'<div class="small text-muted">—</div>')+'</td>'
                         +'<td class="ont-wrap-cell">'+custHtml+'</td>'
                         +'<td>'+oltOfflineBadgeHtml(o.offlineReason||o.offline_reason,o.status)+'</td>'
                         +'<td>'+rxPill+'<div class="small text-muted mt-0.5">TX: '+esc(txText)+'</div></td>'
@@ -2677,9 +2756,10 @@
                         const custLine=o.customer?oltCustomerProfileLink(o.customer,true):'<span class="text-muted small">Unbound ONU</span>';
                         return '<div class="ont-mobile-card p-2.5">'
                             +'<div class="d-flex align-items-center justify-content-between gap-2 mb-1">'
-                            +'<div class="d-flex align-items-center gap-1.5 min-w-0 flex-wrap"><span class="rounded-circle flex-shrink-0" style="width:8px;height:8px;background:'+dotCls+'"></span><code class="fw-bold text-dark">'+esc(o.onuId||'—')+'</code><span class="badge bg-light text-dark border">'+esc(o.ponPort||'—')+'</span>'+oltOfflineBadgeHtml(o.offlineReason||o.offline_reason,o.status)+'</div>'
+                            +'<div class="d-flex align-items-center gap-1.5 min-w-0 flex-wrap"><span class="rounded-circle flex-shrink-0" style="width:8px;height:8px;background:'+dotCls+'"></span><code class="fw-bold text-dark">'+esc(o.onuId||'—')+'</code><span class="badge bg-light text-dark border">'+esc(o.ponPort||'—')+'</span>'+(o.vlanId?'<span class="badge bg-secondary-subtle text-secondary-emphasis border">VLAN '+esc(String(o.vlanId))+'</span>':'')+oltOfflineBadgeHtml(o.offlineReason||o.offline_reason,o.status)+'</div>'
                             +'<span class="small text-muted flex-shrink-0">'+esc(ageShort(o.observedAt))+'</span>'
                             +'</div>'
+                            +(o.description?'<div class="small fw-semibold mb-1 text-break">'+esc(o.description)+'</div>':'')
                             +'<div class="small mb-1 text-break">'+custLine+'</div>'
                             +'<div class="small font-monospace text-muted mb-2">'+esc(o.onuMac||'—')+'</div>'
                             +'<div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">'
@@ -2710,7 +2790,7 @@
                 szSel.innerHTML='<option value="">All Sub-Zones</option>'+list.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('');
             };
             document.getElementById('ontFilterZone')?.addEventListener('change',()=>{syncOntSubZoneFilter();renderRows();});
-            ['ontFilterOlt','ontFilterPon','ontFilterStatus','ontFilterHealth','ontFilterSubZone'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderRows));
+            ['ontFilterOlt','ontFilterPon','ontFilterStatus','ontFilterHealth','ontFilterSubZone','ontFilterVlan'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderRows));
             document.getElementById('ontSearch')?.addEventListener('input',renderRows);
             document.getElementById('ontUnconfiguredBtn')?.addEventListener('click',()=>void oltOpenUnconfiguredModal(document.getElementById('ontFilterOlt')?.value||null));
             document.getElementById('ontRefreshBtn')?.addEventListener('click',()=>void loadOltManagement('onts'));

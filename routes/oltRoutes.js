@@ -58,6 +58,7 @@ router.post('/:id/onu/reboot', adminOnly, controller.oltRebootOnu);
 router.post('/:id/onu/enabled', adminOnly, controller.oltSetOnuEnabled);
 router.post('/:id/onu/reset', adminOnly, controller.oltResetOnu);
 router.post('/:id/onu/deregister', adminOnly, controller.oltDeregisterOnu);
+router.post('/:id/onu/description', adminOnly, controller.oltSetOnuDescription);
 router.post('/:id/onu/setup-pppoe', adminOnly, controller.oltSetupOnuPppoe);
 router.get('/:id/vlans', adminOnly, controller.oltVlans);
 router.post('/:id/vlans', adminOnly, controller.oltCreateVlan);

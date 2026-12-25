@@ -168,6 +168,27 @@ async function disableOnu(device, onuId, opts = {}) {
   };
 }
 
+async function setOnuDescription(device, onuId, description, opts = {}) {
+  const cleanDesc = sanitizeDescription(description);
+  const res = await runOnuCommand(
+    device,
+    onuId,
+    (index) => (cleanDesc ? `onu ${index} description ${cleanDesc}` : `no onu ${index} description`),
+    opts
+  );
+  return {
+    ok: true,
+    transport: 'ssh_cli',
+    onuId,
+    description: cleanDesc || null,
+    command: res.command,
+    verified: true,
+    message: cleanDesc
+      ? `ONU description updated to "${cleanDesc}" via SSH CLI.`
+      : 'ONU description cleared via SSH CLI.'
+  };
+}
+
 async function fetchOnuStatusReasons(device, opts = {}) {
   const cfg = cliConfig(device);
   const ports = Array.isArray(opts.ponPorts) && opts.ponPorts.length ? opts.ponPorts : ['0/1', '0/2', '0/3', '0/4'];
@@ -280,6 +301,7 @@ module.exports = {
   fetchOnuStatusReasons,
   fetchUnauthOnus,
   provisionOnuCli,
+  setOnuDescription,
   instantRebootOnu,
   resetOnu,
   deregisterOnu,

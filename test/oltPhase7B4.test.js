@@ -224,3 +224,68 @@ test('enrichOfflineReasons updates offline ONUs regardless of prior DB status or
   assert.deepEqual(updates[1].params, [11, 'EPON0/1:22', 'offline', 'los', '0/1:22']);
   assert.ok(!updates[0].sql.includes("status<>'online'"));
 });
+
+test('Phase 7B-5: parseMacRows extracts valid VLAN IDs and learnedVlansByOnu maps primary VLAN', () => {
+  const vsolWebui = require('../services/olt/vsolWebui');
+  const html = `
+    <table>
+      <tr><th>VLAN</th><th>MAC</th><th>Type</th><th>Port</th></tr>
+      <tr><td>500</td><td>aa:bb:cc:dd:ee:01</td><td>dynamic</td><td>EPON0/1:1</td></tr>
+      <tr><td>0</td><td>aa:bb:cc:dd:ee:02</td><td>dynamic</td><td>EPON0/1:2</td></tr>
+      <tr><td>400</td><td>aa:bb:cc:dd:ee:03</td><td>static</td><td>EPON0/1:3</td></tr>
+    </table>
+  `;
+  const rows = vsolWebui.parseMacRows(html);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].vlanId, 500);
+  assert.equal(rows[1].vlanId, null);
+  const vlanMap = vsolWebui.learnedVlansByOnu(rows);
+  assert.equal(vlanMap.get('EPON0/1:1'), 500);
+  assert.equal(vlanMap.has('EPON0/1:2'), false);
+});
+
+test('Phase 7B-5: setOnuDescription sends verified CLI command and clears on blank', async (t) => {
+  const { EventEmitter } = require('node:events');
+  const vsolCli = require('../services/olt/vsolCli');
+  const sent = [];
+  class MockClient extends EventEmitter {
+    connect() { setImmediate(() => this.emit('ready')); }
+    shell(_opts, cb) {
+      const stream = new EventEmitter();
+      stream.write = (data) => {
+        const line = String(data || '').trim();
+        if (line) sent.push(line);
+        setImmediate(() => stream.emit('data', Buffer.from('OLT# ')));
+      };
+      stream.end = () => {};
+      stream.destroy = () => {};
+      cb(null, stream);
+      setImmediate(() => stream.emit('data', Buffer.from('OLT# ')));
+    }
+    end() {}
+    destroy() {}
+  }
+  const dev = { managementIp: '10.200.11.2', managementUsername: 'admin', managementPassword: 'secret' };
+  const resSet = await vsolCli.setOnuDescription(dev, 'EPON0/1:5', 'Customer Rahim!', { Client: MockClient, timeoutMs: 2000 });
+  assert.equal(resSet.description, 'Customer Rahim');
+  assert.ok(sent.includes('onu 5 description Customer Rahim'));
+
+  sent.length = 0;
+  const resClr = await vsolCli.setOnuDescription(dev, 'EPON0/1:5', '   ', { Client: MockClient, timeoutMs: 2000 });
+  assert.equal(resClr.description, null);
+  assert.ok(sent.includes('no onu 5 description'));
+});
+
+test('Phase 7B-5: normalizeIncomingReading & oltController preserve description and vlanId', () => {
+  const ctl = require('../controllers/oltController');
+  const norm = ctl.normalizeIncomingReading({
+    onuId: 'EPON0/1:7',
+    onuMac: 'aa:bb:cc:dd:ee:07',
+    ponPort: 'EPON0/1',
+    status: 'online',
+    rxPowerDbm: -19.5,
+    raw: { description: 'Shop-07', vlanId: 500 }
+  });
+  assert.equal(norm.description, 'Shop-07');
+  assert.equal(norm.vlanId, 500);
+});

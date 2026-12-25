@@ -259,11 +259,21 @@ async function pollVsol(device, { signal, timeoutMs = 5000 } = {}) {
   }
   const base = { ...snmpConfig, timeoutMs, signal };
   let partial = false;
+  const safeWalk = async (oid, label) => {
+    try {
+      return await walkSnmp({ ...base, oid });
+    } catch (error) {
+      signal?.throwIfAborted();
+      partial = true;
+      console.warn('[OLT vsol] ' + label + ' walk unavailable; continuing partial poll:', error.message);
+      return [];
+    }
+  };
   const [macRows, rxRows, txRows, statusRows] = await walks([
     walkSnmp({ ...base, oid: oids.onuMacTable }),
-    walkSnmp({ ...base, oid: oids.onuRxPowerTable }),
-    walkSnmp({ ...base, oid: oids.onuTxPowerTable }),
-    oids.onuStatusTable ? walkSnmp({ ...base, oid: oids.onuStatusTable }) : Promise.resolve([])
+    safeWalk(oids.onuRxPowerTable, 'onuRxPowerTable'),
+    safeWalk(oids.onuTxPowerTable, 'onuTxPowerTable'),
+    oids.onuStatusTable ? safeWalk(oids.onuStatusTable, 'onuStatusTable') : Promise.resolve([])
   ]);
   let learnedMacRows = [];
   if (oids.learnedMacTable && oids.learnedMacTypeTable && oids.learnedMacPortTable) {

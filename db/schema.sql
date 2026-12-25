@@ -1184,6 +1184,8 @@ ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS optical_observed_at TIMES
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS learned_macs_observed_at TIMESTAMPTZ;
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS splitter_label VARCHAR(120);
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS offline_reason VARCHAR(32);
+ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS vlan_id INTEGER;
 
 CREATE TABLE IF NOT EXISTS olt_onu_signal_history (
   id BIGSERIAL PRIMARY KEY,

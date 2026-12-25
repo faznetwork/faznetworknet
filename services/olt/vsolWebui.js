@@ -241,7 +241,7 @@ function parseOpmRows(html) {
   return readings;
 }
 
-/** Parse a MAC Address Table page into [{mac, onuId, ponPort}] (ONU-learned dynamic rows only). */
+/** Parse a MAC Address Table page into [{vlanId, mac, onuId, ponPort}] (ONU-learned dynamic rows only). */
 function parseMacRows(html) {
   const out = [];
   for (const cells of tableRows(html)) {
@@ -251,7 +251,9 @@ function parseMacRows(html) {
     if (cells[2] && !/dynamic/i.test(cells[2])) continue;
     const id = parseOnuId(cells[3]);
     if (!id) continue;
-    out.push({ mac, onuId: id.onuId, ponPort: id.ponPort });
+    const rawVlan = Number(String(cells[0] || '').trim());
+    const vlanId = Number.isInteger(rawVlan) && rawVlan >= 1 && rawVlan <= 4094 ? rawVlan : null;
+    out.push({ vlanId, mac, onuId: id.onuId, ponPort: id.ponPort });
   }
   return out;
 }
@@ -265,6 +267,15 @@ function learnedMacsByOnu(macRows) {
     map.set(row.onuId, set);
   }
   return new Map([...map.entries()].map(([k, v]) => [k, [...v].sort()]));
+}
+
+/** Extract primary learned VLAN ID per ONU id from MAC table rows. */
+function learnedVlansByOnu(macRows) {
+  const map = new Map();
+  for (const row of macRows || []) {
+    if (row.vlanId && !map.has(row.onuId)) map.set(row.onuId, row.vlanId);
+  }
+  return map;
 }
 
 function extractSessionKey(html) {
@@ -353,18 +364,21 @@ async function fetchWebuiTelemetry(device, { timeoutMs = 8000, tenantWebuiUrl = 
   }
 
   const learned = learnedMacsByOnu(macRows);
+  const vlans = learnedVlansByOnu(macRows);
   const observedAt = new Date().toISOString();
   const readings = [...byOnu.values()].map((r) => ({
     onuId: r.onuId,
     onuMac: r.onuMac,
     ponPort: r.ponPort,
+    description: r.description || null,
+    vlanId: vlans.get(r.onuId) || null,
     // Present in OPM Diag with a live RX value => the ONU is optically up.
     status: r.rxPowerDbm === null ? 'unknown' : 'online',
     rxPowerDbm: r.rxPowerDbm,
     txPowerDbm: r.txPowerDbm,
     observedAt,
     sourceAgent: SOURCE_AGENT,
-    raw: { description: r.description, clientMacs: learned.get(r.onuId) || [] }
+    raw: { description: r.description, vlanId: vlans.get(r.onuId) || null, clientMacs: learned.get(r.onuId) || [] }
   }));
   // ONUs that only appear in the MAC table (no OPM row) are not invented.
   return { readings, macRows, ponPages, macPages, notes };
@@ -939,6 +953,7 @@ module.exports = {
   parseOpmRows,
   parseMacRows,
   learnedMacsByOnu,
+  learnedVlansByOnu,
   selectOptions,
   parseDbm,
   parseNumber,

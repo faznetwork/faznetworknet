@@ -59,7 +59,9 @@ const INVENTORY_COLUMNS = `
   observed_at AS "observedAt", received_at AS "receivedAt",
   optical_observed_at AS "opticalObservedAt",
   splitter_label AS "splitterLabel",
-  offline_reason AS "offlineReason"`;
+  offline_reason AS "offlineReason",
+  description,
+  vlan_id AS "vlanId"`;
 
 const CUSTOMER_MATCH_COLUMNS = `
   id, username, full_name AS "fullName", phone,
@@ -157,6 +159,15 @@ function normalizeIncomingReading(reading) {
     learnedMacs: normalizeLearnedMacs(reading),
     pppoeUsername: String(reading.pppoeUsername || reading.pppoe_username || '').trim() || null,
     offlineReason: observation.normalizeOfflineReason(reading.offlineReason ?? reading.lastDeregReason ?? reading.raw?.lastDeregReason ?? null, status),
+    description: (() => {
+      const d = reading.description ?? reading.raw?.description ?? null;
+      const s = d == null ? '' : String(d).trim().slice(0, 64);
+      return s || null;
+    })(),
+    vlanId: (() => {
+      const v = Number(reading.vlanId ?? reading.vlan_id ?? reading.raw?.vlanId);
+      return Number.isInteger(v) && v >= 1 && v <= 4094 ? v : null;
+    })(),
     observedAt
   };
 }
@@ -291,6 +302,9 @@ function inventoryRowToOnu(row) {
     rxPowerDbm: row.rxPowerDbm === null || row.rxPowerDbm === undefined ? null : Number(row.rxPowerDbm),
     txPowerDbm: row.txPowerDbm === null || row.txPowerDbm === undefined ? null : Number(row.txPowerDbm),
     learnedMacs: Array.isArray(row.learnedMacs) ? row.learnedMacs : [],
+    description: row.description || null,
+    vlanId: row.vlanId === null || row.vlanId === undefined ? null : Number(row.vlanId),
+    vlan_id: row.vlanId === null || row.vlanId === undefined ? null : Number(row.vlanId),
     // A power value that was kept from an earlier (Web UI) measurement is
     // timestamped with when it was measured, not when the row was last pushed.
     observedAt: (row.rxPowerDbm !== null && row.rxPowerDbm !== undefined && row.opticalObservedAt) ? row.opticalObservedAt : row.observedAt
@@ -319,11 +333,12 @@ async function upsertReadings(deviceId, readings, opts = {}) {
         `INSERT INTO olt_onu_inventory
            (olt_device_id, onu_id, pon_port, onu_mac, onu_serial, status,
             rx_power_dbm, tx_power_dbm, learned_macs, observed_at,
-            optical_observed_at, learned_macs_observed_at, offline_reason)
+            optical_observed_at, learned_macs_observed_at, offline_reason,
+            description, vlan_id)
          VALUES ($1,$2,$3,$4::macaddr,$5,$6,$7,$8,$9::jsonb,$10,
                  CASE WHEN $7::numeric IS NOT NULL THEN $10::timestamptz END,
                  CASE WHEN $9::jsonb <> '[]'::jsonb OR $11::boolean THEN $10::timestamptz END,
-                 $12)
+                 $12,$13,$14)
          ON CONFLICT (olt_device_id, onu_id) DO UPDATE SET
             pon_port=EXCLUDED.pon_port, onu_mac=EXCLUDED.onu_mac,
             onu_serial=COALESCE(EXCLUDED.onu_serial, olt_onu_inventory.onu_serial),
@@ -332,6 +347,8 @@ async function upsertReadings(deviceId, readings, opts = {}) {
                         THEN olt_onu_inventory.status ELSE EXCLUDED.status END,
             offline_reason=CASE WHEN EXCLUDED.status='online' THEN NULL
                                 ELSE COALESCE(EXCLUDED.offline_reason, olt_onu_inventory.offline_reason) END,
+            description=COALESCE(EXCLUDED.description, olt_onu_inventory.description),
+            vlan_id=COALESCE(EXCLUDED.vlan_id, olt_onu_inventory.vlan_id),
             rx_power_dbm=CASE WHEN EXCLUDED.rx_power_dbm IS NULL AND olt_onu_inventory.rx_power_dbm IS NOT NULL
                                AND olt_onu_inventory.optical_observed_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
                               THEN olt_onu_inventory.rx_power_dbm ELSE EXCLUDED.rx_power_dbm END,
@@ -354,7 +371,7 @@ async function upsertReadings(deviceId, readings, opts = {}) {
         [
           deviceId, row.onuId, row.ponPort, row.onuMac, row.onuSerial, row.status,
           row.rxPowerDbm, row.txPowerDbm, JSON.stringify(row.learnedMacs), row.observedAt,
-          authoritativeLearned, row.offlineReason || null
+          authoritativeLearned, row.offlineReason || null, row.description || null, row.vlanId || null
         ]
       );
       if (saved.rowCount === 0) skipped += 1;
@@ -1001,7 +1018,12 @@ async function syncOneOltDevice(device) {
     };
   }
 
-  const poll = await pollSnmp(device, 15000);
+  let poll;
+  try {
+    poll = await pollSnmp(device, 25000);
+  } catch (snmpErr) {
+    poll = { supported: true, readings: [], message: snmpErr?.message || 'SNMP poll timed out' };
+  }
   if (poll.supported === false) {
     const err = new Error(poll.message || 'No live OLT readings available.');
     err.statusCode = 503;
@@ -1544,6 +1566,9 @@ async function oltInventory(req, res) {
         txPowerDbm,
         signalHealth: classifyOpticalSignal(rxPowerDbm, row.status),
         learnedMacs: Array.isArray(row.learnedMacs) ? row.learnedMacs : [],
+        description: row.description || null,
+        vlanId: row.vlanId === null || row.vlanId === undefined ? null : Number(row.vlanId),
+        vlan_id: row.vlanId === null || row.vlanId === undefined ? null : Number(row.vlanId),
         splitterLabel,
         customer,
         observedAt: obsRaw ? new Date(obsRaw).toISOString() : null
@@ -1673,19 +1698,29 @@ async function oltOnuDetail(req, res) {
     if (!vsolWebui.onuParts(onuId)) return sendError(res, 400, 'Invalid ONU ID (expected EPON0/<pon>:<index>).');
     const detail = await hubCall(device, (d, o) => vsolWebui.getOnuDetails(d, onuId, o), 'onu:'+onuId);
     let offlineReason = null;
+    let storedDesc = null;
+    let storedVlan = null;
     try {
       const inv = await db.query(
-        'SELECT status, offline_reason AS "offlineReason" FROM olt_onu_inventory WHERE olt_device_id=$1 AND onu_id=$2 LIMIT 1',
+        'SELECT status, offline_reason AS "offlineReason", description, vlan_id AS "vlanId" FROM olt_onu_inventory WHERE olt_device_id=$1 AND onu_id=$2 LIMIT 1',
         [device.id, onuId]
       );
       if (inv.rows[0]) {
         offlineReason = inv.rows[0].offlineReason || observation.normalizeOfflineReason(null, inv.rows[0].status);
+        storedDesc = inv.rows[0].description || null;
+        storedVlan = inv.rows[0].vlanId === null || inv.rows[0].vlanId === undefined ? null : Number(inv.rows[0].vlanId);
       }
     } catch (_) { /* best-effort */ }
     return res.json({
       success: true,
       capabilities: oltService.capabilities(device),
-      onu: { ...detail, offline_reason: offlineReason }
+      onu: {
+        ...detail,
+        description: detail.description || storedDesc,
+        vlanId: storedVlan,
+        vlan_id: storedVlan,
+        offline_reason: offlineReason
+      }
     });
   } catch (error) {
     console.error('[OLT hub onu detail]', error?.message || error);
@@ -1854,10 +1889,18 @@ const oltCreateVlan = hubWrite({
 });
 const oltSetOnuVlan = hubWrite({
   action: 'OLT_ONU_VLAN_SET',
-  run: Object.assign((d, o, body, onuId) => vsolWebui.setOnuVlan(d, onuId, {
-    vlanId: body.vlanId, vlanCos: body.vlanCos, mode: body.mode,
-    profileId: body.profileId, ethId: body.ethId
-  }, o), { needsOnu: true }),
+  run: Object.assign(async (d, o, body, onuId) => {
+    const out = await vsolWebui.setOnuVlan(d, onuId, {
+      vlanId: body.vlanId, vlanCos: body.vlanCos, mode: body.mode,
+      profileId: body.profileId, ethId: body.ethId
+    }, o);
+    const nextVlan = Number(body.vlanId) > 0 ? Number(body.vlanId) : null;
+    await db.query(
+      'UPDATE olt_onu_inventory SET vlan_id=$3 WHERE olt_device_id=$1 AND UPPER(onu_id)=UPPER($2)',
+      [d.id, onuId, nextVlan]
+    ).catch(() => {});
+    return out;
+  }, { needsOnu: true }),
   validate: (body) => {
     if (body.confirm !== true) return 'Confirmation is required to set ONU VLAN.';
     try { vsolWebui.buildOnuVlanPayload(body.onuId, body); } catch (e) { return e.message; }
@@ -1869,6 +1912,30 @@ const oltSetOnuVlan = hubWrite({
     mode: String(body.mode || 'tag'),
     profileId: Number(body.profileId) || 1
   })
+});
+const oltSetOnuDescription = hubWrite({
+  action: 'OLT_ONU_DESCRIPTION_SET',
+  run: Object.assign(async (d, o, body, onuId) => {
+    const caps = oltService.capabilities(d);
+    if (!caps.instant_reboot) {
+      const err = new Error('SSH CLI credentials are required to set ONU description.');
+      err.code = 'OLT_ACTION_UNSUPPORTED';
+      throw err;
+    }
+    const out = await vsolCli.setOnuDescription(d, onuId, body.description, o);
+    await db.query(
+      'UPDATE olt_onu_inventory SET description=$3 WHERE olt_device_id=$1 AND UPPER(onu_id)=UPPER($2)',
+      [d.id, onuId, out.description || null]
+    ).catch(() => {});
+    return out;
+  }, { needsOnu: true }),
+  validate: (body) => {
+    if (body.description !== undefined && String(body.description).length > 64) {
+      return 'ONU description must be 64 characters or less.';
+    }
+    return null;
+  },
+  auditDetails: (body) => ({ description: String(body.description || '').trim().slice(0, 32) || null })
 });
 const oltSaveConfig = hubWrite({
   action: 'OLT_SAVE_CONFIG',
@@ -2323,6 +2390,7 @@ module.exports = {
   oltOnuVlan,
   oltCreateVlan,
   oltSetOnuVlan,
+  oltSetOnuDescription,
   oltSaveConfig,
   oltRebootOlt,
   // Exported for testability (no HTTP involved).
