@@ -1284,3 +1284,22 @@ html[data-theme="dark"] .customer360-action-dock .btn-light {
 html[data-theme="dark"] .customer-unverified-badge,
 html[data-theme="dark"] .customer-unverified-label { color: #e8c87e !important; }
 html[data-theme="dark"] td .badge { color: #edf2ee; }
+
+/* Customer 360 dark fix two 2026-12-25: accordion panels + pills */
+html[data-theme="dark"] .customer-info-accordion,
+html[data-theme="dark"] .customer-info-accordion-body,
+html[data-theme="dark"] .customer-info-content {
+  background: #121d17 !important; color: #edf2ee !important; border-color: #24382c !important;
+}
+html[data-theme="dark"] .customer-info-accordion > summary {
+  background: #121d17 !important; color: #edf2ee !important; border-color: #24382c !important;
+}
+html[data-theme="dark"] .customer-info-kv {
+  background: #18261f !important; border-color: #24382c !important; color: #edf2ee !important;
+}
+html[data-theme="dark"] .hero .btn:not(.btn-success):not(.btn-primary):not(.btn-danger) {
+  background: #18261f !important; color: #edf2ee !important; border-color: #24382c !important;
+}
+html[data-theme="dark"] .hero code,
+html[data-theme="dark"] .hero .badge { color: #edf2ee !important; }
+html[data-theme="dark"] .badge { color: #edf2ee !important; }
