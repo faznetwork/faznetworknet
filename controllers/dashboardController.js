@@ -180,9 +180,10 @@ exports.businessOverview=async(req,res)=>{
  */
 exports.hotspotOverview=async(req,res)=>{
   const filter=String(req.query?.filter||"").trim().toLowerCase();
-  const allowed=["today","yesterday","last7days","thismonth","last30days","thisyear"];
+  const allowed=["all","today","yesterday","last7days","thismonth","last30days","thisyear"];
   if(filter&&!allowed.includes(filter))return res.status(400).json({success:false,message:"Invalid recharge period filter."});
   const periodSql={
+all:"TRUE",
     today:"s.created_at >= (c.today::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')",
     yesterday:"s.created_at >= ((c.today - 1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < (c.today::timestamp AT TIME ZONE 'Asia/Dhaka')",
     last7days:"s.created_at >= ((c.today - 6)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')",

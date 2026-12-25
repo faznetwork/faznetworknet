@@ -366,7 +366,7 @@ function renderDashboardRecentCustomers(rows){
 function renderDashboardRecentRecharges(rows){
   const root=document.getElementById('dashboardRecentRecharges');if(!root)return;
   if(!Array.isArray(rows)||!rows.length){root.innerHTML=dashboardOverviewEmpty('bi-receipt','No successful Hotspot recharges yet','Successful Hotspot payments will appear here.');return;}
-  root.innerHTML='<table class="dashboard-activity-table"><thead><tr><th>User</th><th>Profile</th><th>Amount</th><th>Date &amp; Time</th></tr></thead><tbody>'+rows.map(row=>'<tr><td><span class="dashboard-user-cell">'+escapeHtml(row.matched_username||'—')+'</span><div class="dashboard-secondary-cell">'+escapeHtml(row.channel||'')+(row.trx_id?' · '+escapeHtml(row.trx_id):'')+'</div></td><td>'+escapeHtml(row.profile||'—')+'</td><td><strong>'+escapeHtml(dashboardMoney(row.amount))+'</strong></td><td>'+escapeHtml(dashboardOverviewDate(row.created_at))+'</td></tr>').join('')+'</tbody></table>';
+  root.innerHTML='<table class="dashboard-activity-table"><thead><tr><th>User</th><th>Profile</th><th>Amount</th><th>Date &amp; Time</th></tr></thead><tbody>'+(rows||[]).slice(0, 5).map(row=>'<tr><td><span class="dashboard-user-cell">'+escapeHtml(row.matched_username||'—')+'</span><div class="dashboard-secondary-cell">'+escapeHtml(row.channel||'')+(row.trx_id?' · '+escapeHtml(row.trx_id):'')+'</div></td><td>'+escapeHtml(row.profile||'—')+'</td><td><strong>'+escapeHtml(dashboardMoney(row.amount))+'</strong></td><td>'+escapeHtml(dashboardOverviewDate(row.created_at))+'</td></tr>').join('')+'</tbody></table>';
 }
 async function pollHotspotOverview(){
   if(dashboardOverviewBusy||document.hidden)return;
@@ -399,7 +399,7 @@ async function loadDashboardRechargeFilter(period,configuredEndpoint){
   safeSetText('pageTitle','Hotspot Recharges · '+(dashboardKpiPeriods.find(x=>x.id===filter)?.label||'All recent'));
   content.innerHTML='<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-hourglass-split text-success me-2"></i>Loading filtered Hotspot recharges…</div><div class="card-body text-center py-5"><div class="spinner-border text-success" role="status" aria-label="Loading"></div></div></div></section>';
   try{
-    const expectedEndpoint='/api/dashboard/hotspot-overview'+(filter==='all'?'':'?filter='+encodeURIComponent(filter));const endpoint=configuredEndpoint===expectedEndpoint?configuredEndpoint:expectedEndpoint;
+    const expectedEndpoint='/api/dashboard/hotspot-overview?filter='+encodeURIComponent(filter);const endpoint=configuredEndpoint===expectedEndpoint?configuredEndpoint:expectedEndpoint;
     const data=await jsonFetch(endpoint,{cache:'no-store',timeout:10000});
     if(!data||data.success===false)throw new Error(data?.message||'Could not load recharges');
     const rows=Array.isArray(data.filteredRecharges)?data.filteredRecharges:[];
