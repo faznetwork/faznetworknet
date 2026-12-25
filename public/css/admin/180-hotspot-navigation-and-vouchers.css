@@ -75,7 +75,9 @@
 #hotspotTabs .hotspot-subnav-link{font:600 13px/1.4 var(--font-ui);text-decoration:none;padding:8px 11px;border:0;color:var(--bs-body-color);background:transparent}
 #hotspotTabs .hotspot-subnav-link:hover{background:rgba(16,185,129,.1)}
 #hotspotTabs .active.hotspot-subnav-link,.hs-session-filters [aria-pressed=true]{color:white;background:#11654c}
-#hotspotTabs:not([hidden])~#dynamicPageContent{min-height:min(68vh,740px)}
+#hotspotTabs:not([hidden])~#dynamicPageContent:not(:empty):not([hidden]){min-height:min(68vh,740px)}
+#hotspotTabs:not([hidden])~#dynamicPageContent:empty{min-height:0}
+#hotspotTabs:not([hidden])~#view-hotspot-dashboard:not(.hidden)~#dynamicPageContent{min-height:0}
 #dashboardKpiGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 #view-hotspot-dashboard,#dynamicPageContent{
  --hs-line:#dee2e6;--hs-tone:#11654c;--hs-muted:#596572;--hs-light:#fafaf9;
@@ -124,7 +126,9 @@ html[data-theme="dark"] :is(#view-hotspot-dashboard,#dynamicPageContent){
 #dynamicPageContent .hs-server-auth{display:flex;gap:6px;flex-wrap:wrap}
 #dynamicPageContent .hs-server-hero .btn{font-weight:600;border-radius:8px;font-size:13px}
 @media(max-width:767.98px){
- #hotspotTabs .hotspot-subnav-link{font-size:12px;padding:7px 8px}
+ #hotspotTabs{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:6px;padding:8px 10px}
+ #hotspotTabs::-webkit-scrollbar{display:none}
+ #hotspotTabs .hotspot-subnav-link{flex:0 0 auto;white-space:nowrap;font-size:12px;padding:7px 8px}
  .hs-session-panel .hs-sessions tr{padding:8px 0}
  .hs-session-panel .hs-sessions td{padding:7px 14px}
  .hs-session-panel .hs-sessions td:first-child:not([colspan]){display:none}
