@@ -61,7 +61,7 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
 @keyframes saasMarqueeScroll{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(-50%,0,0)}}
 @media(prefers-reduced-motion:reduce){.saas-marquee-track{animation:none;flex-wrap:wrap;justify-content:center;width:auto}.saas-marquee-dup{display:none}}
 </style>
-</head>
+<meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <body class="min-h-screen flex flex-col">
 <%- include('partials/public-header', {saasActive:true,langSelectId:'saasLangSelect'}) %>
 <script>

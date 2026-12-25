@@ -51,7 +51,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
 </style>
 <script src="/js/date-format.js"></script>
 <script src="/js/i18n.js"></script>
-</head>
+<meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <body class="min-h-screen text-slate-800" data-brand-name="<%= brandName %>">
 <header class="sticky top-0 z-30 border-b border-white/70 bg-white backdrop-blur-xl">
  <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">

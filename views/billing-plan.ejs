@@ -4,13 +4,13 @@
 <script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><%= brandName %> · Billing &amp; Plan</title>
-<link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213">
+<link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213-dark-forest-b2-20261225">
 <link rel="stylesheet" href="/css/admin-app.css?v=phase2-shell-20261214">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 <script src="/js/i18n.js"></script>
 <style>.billing-shell .metric strong{display:block;font-size:1.4rem}</style>
-</head>
+<meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <%- include('partials/admin-shell-open', { pageTitle: 'Billing & Plan', pageTitleKey: 'billing_plan' }) %>
 <main class="billing-shell py-2">
 <div id="billMsg"></div>

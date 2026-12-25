@@ -8,7 +8,7 @@
 <link rel="icon" href="/favicon.ico">
 <script src="https://cdn.tailwindcss.com"></script>
 <style>.brand-logo-img{width:130px;height:100px;object-fit:contain}.brand-has-logo .brand-name-text{display:none}</style>
-</head>
+<meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <body class="min-h-screen bg-slate-100 text-slate-900 flex items-center justify-center p-4">
 <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl p-8">
   <div class="text-center brand-lockup<%= brand.logo_url ? ' brand-has-logo' : '' %>">

@@ -48,7 +48,7 @@ const activePath=String(currentPath||'');
 @media(max-width:380px){.voucher-history-page .reseller-section-heading>button{width:100%}}
 </style>
 <% } %><script src="/js/i18n.js"></script>
-</head><body>
+<meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head><body>
 <%- include('partials/reseller-sidebar',{brandName,safeResellerName,activePath}) %><div class="reseller-main"><%- include('partials/reseller-topbar',{brandName,safeResellerName,title,activePath,billingAccount,billingAccountUnavailable}) %><main class="reseller-content <%= pageMode==='generate' ? '' : 'voucher-history-page' %>">
 <% if(pageMode==='generate'){ %>
 <section class="reseller-panel mb-3"><div class="reseller-section-heading"><div><h2 data-key="generate_hotspot_vouchers">Generate Hotspot Vouchers</h2><div class="pos-kicker">POS Voucher Issuance Terminal</div><p>Live package pricing, reseller margin and secure voucher issuance</p></div><span class="badge badge-soft">Server-verified billing</span></div>

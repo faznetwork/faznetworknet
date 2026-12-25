@@ -15,7 +15,7 @@ const activePath=String(currentPath||'');
 <link rel="stylesheet" href="/css/reseller-workspace.css?v=20261101-7">
 <style>.badge.badge-verified{display:inline-flex;align-items:center;gap:3px;background:#2563eb;color:#fff;font-weight:700;font-size:11px}.badge.badge-verified .bi{color:#fff}</style>
 <script src="/js/i18n.js"></script>
-</head>
+<meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <body>
 <%- include('partials/reseller-sidebar',{brandName,safeResellerName,activePath}) %>
 <div class="reseller-main"><%- include('partials/reseller-topbar',{brandName,safeResellerName,title,activePath,billingAccount,billingAccountUnavailable}) %>

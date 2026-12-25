@@ -24,7 +24,7 @@
     .brand-logo{max-width:130px;max-height:80px;object-fit:contain;margin-bottom:12px}.brand-has-logo .brand-name-text{display:none}
   </style>
 <script src="/js/i18n.js"></script>
-</head>
+<meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <body>
   <main class="brand-lockup<%= brand.logo_url ? ' brand-has-logo' : '' %>">
     <div style="display:flex;justify-content:flex-end;margin-bottom:14px"><select id="langSelect" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font:inherit;font-size:13px;color:#0f172a" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select></div>

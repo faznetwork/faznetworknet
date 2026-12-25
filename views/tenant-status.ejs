@@ -15,7 +15,7 @@
     p{margin:0;font-size:14px;line-height:1.65;color:#475569}
     .meta{margin-top:20px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b}
   </style>
-</head>
+<meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <body>
   <main class="card">
     <div class="badge <%= statusCode === 403 ? 'warn' : '' %>">HTTP <%= statusCode %> · <%= code %></div>
