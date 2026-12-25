@@ -4083,3 +4083,7 @@ html[data-theme="dark"] .badge.text-bg-success-subtle,
 html[data-theme="dark"] .text-success-emphasis { background-color:#12261c !important; color:#52c496 !important; }
 html[data-theme="dark"] .badge.text-bg-primary-subtle,
 html[data-theme="dark"] .text-primary-emphasis { background-color:#18261f !important; color:#edf2ee !important; }
+
+/* Zone pill badge 2026-12-25 */
+.zone-pill-badge { background:#fdf3d7; color:#7a5b00; border:1px solid #ecd9a0; }
+html[data-theme="dark"] .zone-pill-badge { background:#2a2410 !important; color:#e8c87e !important; border-color:#4a3f1a !important; }
