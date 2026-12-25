@@ -2039,7 +2039,7 @@
             wrap.innerHTML='<div class="offcanvas offcanvas-end" tabindex="-1" id="oltOnuDrawer" style="width:min(480px,100vw);--bs-offcanvas-width:min(480px,100vw)"><div class="offcanvas-header px-3 px-sm-4"><h5 class="offcanvas-title font-monospace text-break" style="word-break:break-word;overflow-wrap:anywhere;min-width:0">'+escapeHtml(onuId)+'</h5><button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="offcanvas" aria-label="Close"></button></div>'
                 +'<div class="offcanvas-body px-3 px-sm-4" style="overflow-x:hidden;word-break:break-word;overflow-wrap:anywhere"><div class="small text-muted mb-2 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(onuMac||'')+(customerLabel?' · '+escapeHtml(customerLabel):'')+'</div>'
                 +'<div id="oltOnuDrawerBody"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>'
-                +'<div id="oltOnuSignalHistoryBox" class="mt-3 p-2.5 rounded-3 border" style="background:#fafaf9;border-color:#e7e5e4!important"><div class="d-flex justify-content-between align-items-center mb-1"><span class="small fw-semibold" style="color:#1c1917">7-Day RX Signal Trend</span><span class="small" style="color:#78716c" id="oltOnuSignalSummary">Loading…</span></div><div id="oltOnuSignalChartWrap" class="small" style="color:#78716c"></div></div>'
+                +'<div id="oltOnuSignalHistoryBox" class="mt-3 p-2.5 rounded-3 border" style="background:var(--faz-surface-muted);border-color:var(--faz-border)!important"><div class="d-flex justify-content-between align-items-center mb-1"><span class="small fw-semibold" style="color:var(--faz-text)">7-Day RX Signal Trend</span><span class="small" style="color:var(--faz-text-muted)" id="oltOnuSignalSummary">Loading…</span></div><div id="oltOnuSignalChartWrap" class="small" style="color:var(--faz-text-muted)"></div></div>'
                 +'<hr><div class="d-flex flex-wrap gap-2">'
                 +'<button type="button" class="btn btn-sm btn-warning" id="oltOnuInstantRebootBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_instant_reboot','Instant Reboot'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-warning" id="oltOnuRebootBtn" disabled>'+escapeHtml(mt('olt_schedule_reboot','Schedule Reboot'))+'</button>'
@@ -2129,7 +2129,7 @@
         }
         function oltSignalHistorySvg(points){
             const valid=(Array.isArray(points)?points:[]).filter(p=>p&&p.rx_dbm!=null&&Number.isFinite(Number(p.rx_dbm)));
-            if(valid.length<2)return '<div class="py-2 text-center" style="color:#78716c">Collecting signal history — auto-syncs every 10 min</div>';
+            if(valid.length<2)return '<div class="py-2 text-center" style="color:var(--faz-text-muted)">Collecting signal history — auto-syncs every 10 min</div>';
             const vals=valid.map(p=>Number(p.rx_dbm));
             let min=Math.min(...vals),max=Math.max(...vals);
             if(max-min<1){max+=0.5;min-=0.5;}
@@ -2162,7 +2162,7 @@
                 wrapEl.innerHTML=oltSignalHistorySvg(pts);
             }catch(err){
                 sumEl.textContent='Unavailable';
-                wrapEl.innerHTML='<span style="color:#78716c">'+escapeHtml(err?.message||'Unable to load history')+'</span>';
+                wrapEl.innerHTML='<span style="color:var(--faz-text-muted)">'+escapeHtml(err?.message||'Unable to load history')+'</span>';
             }
         }
         async function oltOpenUnconfiguredModal(preselectedDeviceId){
@@ -2173,9 +2173,9 @@
             const olts=oltInventoryCache;
             const activeId=preselectedDeviceId||olts[0]?.id||'';
             const wrap=document.createElement('div');
-            wrap.innerHTML='<div class="modal fade" id="oltUnconfiguredModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered"><div class="modal-content border-0 shadow" style="background:#ffffff">'
-                +'<div class="modal-header border-bottom" style="background:#ffffff"><h5 class="modal-title fw-bold mb-0" style="color:#1c1917">New / Unbound ONUs</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>'
-                +'<div class="modal-body" style="background:#ffffff">'
+            wrap.innerHTML='<div class="modal fade" id="oltUnconfiguredModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered"><div class="modal-content border-0 shadow" style="background:var(--faz-surface)">'
+                +'<div class="modal-header border-bottom" style="background:var(--faz-surface)"><h5 class="modal-title fw-bold mb-0" style="color:var(--faz-text)">New / Unbound ONUs</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>'
+                +'<div class="modal-body" style="background:var(--faz-surface)">'
                 +'<div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">'
                 +'<div class="d-flex align-items-center gap-2"><label class="small fw-semibold mb-0" for="oltUnconfSelect">OLT</label><select id="oltUnconfSelect" class="form-select form-select-sm" style="min-width:190px">'+(olts.length?olts.map(d=>'<option value="'+escapeHtml(d.id)+'"'+(String(d.id)===String(activeId)?' selected':'')+'>'+escapeHtml(d.name||('OLT #'+d.id))+'</option>').join(''):'<option value="">No OLTs</option>')+'</select></div>'
                 +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltUnconfReloadBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>'
@@ -2183,7 +2183,7 @@
                 +'<div id="oltUnconfAlert" class="d-none alert py-2 small mb-3"></div>'
                 +'<div id="oltUnconfBody"><div class="text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>Scanning OLT…</div></div>'
                 +'</div>'
-                +'<div class="modal-footer border-top" style="background:#ffffff"><button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button></div>'
+                +'<div class="modal-footer border-top" style="background:var(--faz-surface)"><button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button></div>'
                 +'</div></div></div>';
             document.body.appendChild(wrap.firstElementChild);
             const modalEl=document.getElementById('oltUnconfiguredModal');
@@ -2209,7 +2209,7 @@
                     const unbound=Array.isArray(res?.unbound)?res.unbound:[];
                     const items=[...unauth.map(u=>({...u,_kind:'unauth'})),...unbound.map(u=>({...u,_kind:'unbound'}))];
                     if(!items.length){
-                        if(body)body.innerHTML='<div class="text-center py-4 small" style="color:#78716c">No unconfigured or unbound ONUs found on this OLT.</div>';
+                        if(body)body.innerHTML='<div class="text-center py-4 small" style="color:var(--faz-text-muted)">No unconfigured or unbound ONUs found on this OLT.</div>';
                         return;
                     }
                     if(body)body.innerHTML='<div class="d-flex flex-column gap-2">'+items.map((item,idx)=>{
@@ -2219,7 +2219,7 @@
                         const isUnauth=item._kind==='unauth';
                         return '<div class="border rounded-3 p-2.5" style="border-color:#e7e5e4!important;background:#fafaf9" data-unconf-row="'+idx+'">'
                             +'<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">'
-                            +'<div class="d-flex align-items-center gap-2 flex-wrap"><code class="fw-bold" style="color:#1c1917">'+escapeHtml(onuId||mac)+'</code><span class="badge bg-light text-dark border">'+escapeHtml(pon)+'</span><span class="badge '+(isUnauth?'text-bg-warning':'text-bg-secondary')+'">'+(isUnauth?'Unauth':'Unbound')+'</span><span class="small font-monospace" style="color:#78716c">'+escapeHtml(mac)+'</span></div>'
+                            +'<div class="d-flex align-items-center gap-2 flex-wrap"><code class="fw-bold" style="color:var(--faz-text)">'+escapeHtml(onuId||mac)+'</code><span class="badge bg-light text-dark border">'+escapeHtml(pon)+'</span><span class="badge '+(isUnauth?'text-bg-warning':'text-bg-secondary')+'">'+(isUnauth?'Unauth':'Unbound')+'</span><span class="small font-monospace" style="color:var(--faz-text-muted)">'+escapeHtml(mac)+'</span></div>'
                             +'</div>'
                             +'<div class="row g-2 align-items-end">'
                             +'<div class="col-12 col-md-4"><label class="form-label small mb-1" style="color:#57534e">Customer (optional)</label><input type="text" class="form-control form-control-sm" placeholder="Customer ID or username" data-prov-cust="'+idx+'"></div>'
@@ -13262,6 +13262,17 @@ document.addEventListener('DOMContentLoaded', function () {
     btn.innerHTML = '<i class="bi ' + (dark ? 'bi-sun' : 'bi-moon-stars') + '" aria-hidden="true"></i>';
     btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
   }
+  try {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (e) {
+      var saved = null;
+      try { saved = localStorage.getItem('faz-theme'); } catch (err) {}
+      if (saved === 'dark' || saved === 'light') return;
+      var next = e.matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = next;
+      document.documentElement.setAttribute('data-bs-theme', next);
+      syncIcon();
+    });
+  } catch (e) {}
   document.addEventListener('DOMContentLoaded', function () {
     syncIcon();
     var btn = document.getElementById('fazThemeToggle');

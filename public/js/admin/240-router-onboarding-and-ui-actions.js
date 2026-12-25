@@ -190,6 +190,17 @@ document.addEventListener('DOMContentLoaded', function () {
     btn.innerHTML = '<i class="bi ' + (dark ? 'bi-sun' : 'bi-moon-stars') + '" aria-hidden="true"></i>';
     btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
   }
+  try {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (e) {
+      var saved = null;
+      try { saved = localStorage.getItem('faz-theme'); } catch (err) {}
+      if (saved === 'dark' || saved === 'light') return;
+      var next = e.matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = next;
+      document.documentElement.setAttribute('data-bs-theme', next);
+      syncIcon();
+    });
+  } catch (e) {}
   document.addEventListener('DOMContentLoaded', function () {
     syncIcon();
     var btn = document.getElementById('fazThemeToggle');

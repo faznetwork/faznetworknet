@@ -129,14 +129,16 @@ code, kbd, .font-mono, .tabular-nums {
 
 /* ---------- Dark mode ---------- */
 [data-theme="dark"] {
-  --faz-bg: #0b1220;
-  --faz-surface: #111827;
-  --faz-surface-muted: #1e293b;
-  --faz-text: #e2e8f0;
-  --faz-text-muted: #94a3b8;
-  --faz-border: #334155;
-  --faz-sidebar-bg: #0f172a;
-  --faz-input-bg: #1e293b;
+  --faz-bg: #0d1511;
+  --faz-surface: #121d17;
+  --faz-surface-muted: #18261f;
+  --faz-text: #edf2ee;
+  --faz-text-muted: #9db3a6;
+  --faz-border: #24382c;
+  --faz-sidebar-bg: #101914;
+  --faz-input-bg: #18261f;
+--faz-accent: #52c496;
+--faz-gold: #e8c87e;
   --faz-shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
   --faz-shadow-md: 0 8px 24px rgba(0, 0, 0, .5);
   color-scheme: dark;
@@ -1109,3 +1111,56 @@ html[data-theme="dark"] .gateway-card .rounded-pill,html[data-theme="dark"] .gat
 
 html[data-theme="dark"] .btn-outline-dark{color:#f1f5f9!important;border-color:#64748b!important;background:transparent!important}
 html[data-theme="dark"] .btn-outline-dark:hover{background:#334155!important;color:#fff!important}
+
+/* Batch 1 (2026-12-25): forest-charcoal dark coverage for previously uncovered admin panels. */
+html[data-theme="dark"] .sidebar,
+html[data-theme="dark"] .sidebar-header,
+html[data-theme="dark"] .lang-switcher select,
+html[data-theme="dark"] .lang-switcher select option,
+html[data-theme="dark"] .card-custom,
+html[data-theme="dark"] .card-custom-header,
+html[data-theme="dark"] .customer-live-table,
+html[data-theme="dark"] .ip-pool-empty-card,
+html[data-theme="dark"] .noc-kpi,
+html[data-theme="dark"] #view-customer-filter .customer-live-table tbody tr[data-customer-row],
+html[data-theme="dark"] .mc-actions .btn,
+html[data-theme="dark"] .hotspot-executive-content,
+html[data-theme="dark"] .hotspot-detail-tile,
+html[data-theme="dark"] .mk-noc-panel,
+html[data-theme="dark"] #view-mikrotik-network .mk-net-table tbody,
+html[data-theme="dark"] #view-mikrotik-network .mk-net-table tr,
+html[data-theme="dark"] .mk-sheet-tabs,
+html[data-theme="dark"] .mk-sheet tr,
+html[data-theme="dark"] #onuNocMobileCards .card,
+html[data-theme="dark"] #ontMobileCards .ont-mobile-card,
+html[data-theme="dark"] .olt-alarm-mobile-card,
+html[data-theme="dark"] .device-context-rail {
+  background-color: var(--faz-surface) !important;
+  color: var(--faz-text);
+  border-color: var(--faz-border) !important;
+}
+html[data-theme="dark"] .lang-switcher,
+html[data-theme="dark"] .menu-item .dropdown-toggle:hover,
+html[data-theme="dark"] .menu-item .dropdown-toggle[aria-expanded="true"],
+html[data-theme="dark"] .submenu,
+html[data-theme="dark"] .drawer-account,
+html[data-theme="dark"] .ip-pool-field code,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-kpi-pill strong,
+html[data-theme="dark"] .hotspot-all-users-view .hotspot-row-actions .btn,
+html[data-theme="dark"] .olt-uplink-box,
+html[data-theme="dark"] .reports-mobile-stack-table tr,
+html[data-theme="dark"] :is(#vpnChrHubSection,#vpnForwardHub) .vpn-summary,
+html[data-theme="dark"] :is(#vpnChrHubSection,#vpnForwardHub) pre {
+  background-color: var(--faz-surface-muted) !important;
+  color: var(--faz-text);
+  border-color: var(--faz-border) !important;
+}
+html[data-theme="dark"] :is(#vpnChrHubSection,#vpnForwardHub) {
+  color: var(--faz-text);
+}
+html[data-theme="dark"] :is(#vpnChrHubSection,#vpnForwardHub) .card,
+html[data-theme="dark"] :is(#vpnChrHubSection,#vpnForwardHub) dialog {
+  background-color: var(--faz-surface) !important;
+  color: var(--faz-text);
+  border-color: var(--faz-border) !important;
+}
