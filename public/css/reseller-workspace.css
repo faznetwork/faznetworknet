@@ -47,3 +47,59 @@
   .reseller-topbar-actions .badge{white-space:normal;overflow-wrap:anywhere;max-width:100%}
 }
 .voucher-history-page #voucherLifecycleTelemetry{padding-inline:1.5rem}
+
+/* Dark Mode: Forest-Charcoal Reseller Portal */
+html[data-theme="dark"] body,
+html[data-theme="dark"] .reseller-main{background:#0d1511!important;color:#edf2ee!important}
+html[data-theme="dark"] .reseller-sidebar,
+html[data-theme="dark"] .reseller-sidebar-brand,
+html[data-theme="dark"] .reseller-topbar{background:#121d17!important;color:#edf2ee!important;border-color:#24382c!important;box-shadow:none!important}
+html[data-theme="dark"] .reseller-sidebar-account,
+html[data-theme="dark"] .reseller-brand-mark,
+html[data-theme="dark"] .account-avatar{background:#18261f!important;border-color:#24382c!important;color:#52c496!important}
+html[data-theme="dark"] .reseller-sidebar-brand strong,
+html[data-theme="dark"] .reseller-sidebar-account strong,
+html[data-theme="dark"] .reseller-page-title,
+html[data-theme="dark"] .reseller-section-heading h2,
+html[data-theme="dark"] .pop-name,
+html[data-theme="dark"] .reseller-add-hero h2{color:#edf2ee!important}
+html[data-theme="dark"] .reseller-sidebar-brand small,
+html[data-theme="dark"] .reseller-topbar-eyebrow{color:#52c496!important}
+html[data-theme="dark"] .reseller-nav-link,
+html[data-theme="dark"] .reseller-subnav-link,
+html[data-theme="dark"] .reseller-sidebar-account small,
+html[data-theme="dark"] .reseller-user-chip,
+html[data-theme="dark"] .reseller-section-heading p,
+html[data-theme="dark"] .reseller-content p,
+html[data-theme="dark"] .reseller-content .form-text,
+html[data-theme="dark"] .reseller-content small,
+html[data-theme="dark"] .reseller-content .text-muted,
+html[data-theme="dark"] .pop-meta,
+html[data-theme="dark"] .reseller-footer{color:#9db3a6!important}
+html[data-theme="dark"] .reseller-nav-link:hover,
+html[data-theme="dark"] .reseller-subnav-link:hover,
+html[data-theme="dark"] .reseller-nav-toggle[aria-expanded=true]{background:#18261f!important;color:#edf2ee!important}
+html[data-theme="dark"] .reseller-nav-link.active,
+html[data-theme="dark"] .reseller-subnav-link.active{background:#0a3d2e!important;color:#52c496!important;box-shadow:inset 3px 0 0 #52c496}
+html[data-theme="dark"] .reseller-panel,
+html[data-theme="dark"] .metric-card:not(.metric-card--pops):not(.metric-card--active):not(.metric-card--inactive):not(.metric-card--renewals):not(.metric-card--account),
+html[data-theme="dark"] .pop-card,
+html[data-theme="dark"] .reseller-add-hero,
+html[data-theme="dark"] .reseller-form-card,
+html[data-theme="dark"] .reseller-form-card-header,
+html[data-theme="dark"] .reseller-form-actions{background:#121d17!important;border-color:#24382c!important;color:#edf2ee!important;box-shadow:none!important}
+html[data-theme="dark"] .table thead th,
+html[data-theme="dark"] .reseller-customer-directory-table th{background:#18261f!important;color:#9db3a6!important;border-color:#24382c!important}
+html[data-theme="dark"] .table tbody td,
+html[data-theme="dark"] .reseller-customer-directory-table td{background:#121d17!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] .form-control,
+html[data-theme="dark"] .form-select,
+html[data-theme="dark"] .reseller-add-form .customer-input-group .input-group-text,
+html[data-theme="dark"] .reseller-readonly-field,
+html[data-theme="dark"] .reseller-expiry-preview{background:#18261f!important;border-color:#24382c!important;color:#edf2ee!important}
+html[data-theme="dark"] .form-control:focus,
+html[data-theme="dark"] .form-select:focus{border-color:#52c496!important;box-shadow:0 0 0 .2rem rgba(82,196,150,.22)!important}
+html[data-theme="dark"] .pop-status-badge.is-active,
+html[data-theme="dark"] .badge-soft{background:#12261c!important;color:#52c496!important}
+html[data-theme="dark"] .pop-status-badge.is-inactive,
+html[data-theme="dark"] .badge-muted{background:#18261f!important;color:#9db3a6!important}

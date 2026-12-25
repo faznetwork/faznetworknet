@@ -1,6 +1,6 @@
 <!doctype html>
 <% const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{}; const brandFallbackName=(typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"; const brandName=String(brand.company_name||brandFallbackName); const brandInitials=String(brand.brand_initials||(()=>{const w=brandName.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);return w.length>1?(w[0][0]+w[1][0]).toUpperCase():(w[0]||"ISP").slice(0,2).toUpperCase();})()); const supportPhone=String(brand.support_phone||""); const safeWhatsapp=String(brand.whatsapp_number||"").replace(/\D/g,""); const waNumber=safeWhatsapp.indexOf("0")===0?"880"+safeWhatsapp.slice(1):safeWhatsapp; %>
-<html lang="bn"><head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=darkfix4-20261213-dark-forest-b2-c360e-20261225"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><%= brandName %> Hotspot</title><link rel="icon" href="/favicon.ico"><style>
+<html lang="bn"><head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213-dark-forest-d3-20261225"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><%= brandName %> Hotspot</title><link rel="icon" href="/favicon.ico"><style>
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%}
 body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f5f6f4;color:#111827;font-size:15px;line-height:1.5}
@@ -177,6 +177,27 @@ body{font-family:"Hind Siliguri",system-ui,-apple-system,"Segoe UI",Roboto,sans-
 .promo .s2{background-image:linear-gradient(rgba(4,47,46,.72),rgba(6,95,70,.82)),url('/img/portal/photo-gaming-s.jpg')}
 .promo .s3{background-image:linear-gradient(rgba(67,20,7,.68),rgba(124,45,18,.82)),url('/img/portal/photo-football-s.jpg')}
 .dots i{transition:all .3s}.dots i.on{width:22px;border-radius:999px}
+html[data-theme="dark"] body{background:#0d1511!important;color:#edf2ee!important}
+html[data-theme="dark"] .notice-bar{background:#262015!important;border-color:#4a3f1a!important;color:#e8c87e!important}
+html[data-theme="dark"] .care .left{background:#18261f!important;color:#edf2ee!important}
+html[data-theme="dark"] .care .left b{color:#52c496!important}
+html[data-theme="dark"] .care .left p{color:#9db3a6!important}
+html[data-theme="dark"] .hero{background:linear-gradient(135deg,#101914 0%,#121d17 55%,#18261f 100%)!important;border-bottom:1px solid #24382c}
+html[data-theme="dark"] .hero .sw{background:rgba(82,196,150,.08)!important}
+html[data-theme="dark"] .hero .sw2{background:rgba(232,200,126,.06)!important}
+html[data-theme="dark"] .hero h2{color:#edf2ee!important}
+html[data-theme="dark"] .status-pill{background:#18261f!important;border-color:#24382c!important;color:#edf2ee!important}
+html[data-theme="dark"] .status-pill.ok{background:#12261c!important;border-color:#1f4030!important;color:#52c496!important}
+html[data-theme="dark"] .status-pill.warn{background:#262015!important;border-color:#4a3f1a!important;color:#e8c87e!important}
+html[data-theme="dark"] .status-pill.bad{background:#2a1414!important;border-color:#4a2222!important;color:#f0a3a3!important}
+html[data-theme="dark"] .alt,html[data-theme="dark"] .pkgs,html[data-theme="dark"] .paysec,html[data-theme="dark"] .login{background:#121d17!important;border-color:#24382c!important;color:#edf2ee!important}
+html[data-theme="dark"] .icobtn small,html[data-theme="dark"] .alt h3,html[data-theme="dark"] .pkgs h3{color:#edf2ee!important}
+html[data-theme="dark"] .seg-tab{color:#9db3a6!important}
+html[data-theme="dark"] .seg-tab.on{background:#0a3d2e!important;color:#52c496!important;box-shadow:none!important}
+html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{background:#18261f!important;border-color:#24382c!important;color:#edf2ee!important}
+html[data-theme="dark"] .msg-info{background:#18261f!important;border-color:#24382c!important;color:#edf2ee!important}
+html[data-theme="dark"] .msg-warn{background:#262015!important;border-color:#4a3f1a!important;color:#e8c87e!important}
+html[data-theme="dark"] .msg-err{background:#2a1414!important;border-color:#4a2222!important;color:#f0a3a3!important}
 </style><meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <body><main class="wrap">
 <div id="banner-area" class="banner hidden"><picture><source id="banner-mobile-src" media="(max-width: 767px)"><img id="banner-img" alt=""></picture></div>

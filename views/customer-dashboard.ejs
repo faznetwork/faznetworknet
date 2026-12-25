@@ -1,7 +1,7 @@
 <!doctype html>
 <% const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{}; const brandFallbackName=(typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"; const brandName=String(brand.company_name||brandFallbackName); const brandInitials=String(brand.brand_initials||(()=>{const w=brandName.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);return w.length>1?(w[0][0]+w[1][0]).toUpperCase():(w[0]||"ISP").slice(0,2).toUpperCase();})()); const brandCopyright=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName); %>
 <html lang="en">
-<head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=darkfix4-20261213-dark-forest-b2-c360e-20261225"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213-dark-forest-d3-20261225"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -48,6 +48,15 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
 .quick-action:hover{border-color:#93c5fd;background:#eff6ff}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
 @media print{body{background:#fff}body *{visibility:hidden}#receiptModal.receipt-open,#receiptModal.receipt-open *{visibility:visible}#receiptModal.receipt-open{position:absolute!important;inset:0;display:flex!important;background:#fff!important;padding:0}#receiptModalCard{box-shadow:none!important;border:1px solid #e2e8f0;max-height:none!important;width:100%!important;max-width:100%!important}#receiptPrintBtn,#receiptCloseBtn{display:none!important}}
+html[data-theme="dark"],html[data-theme="dark"] body{background:#0d1511!important;color:#edf2ee!important}
+html[data-theme="dark"] header,html[data-theme="dark"] .glass,html[data-theme="dark"] .hero,html[data-theme="dark"] .topup-method-card,html[data-theme="dark"] .quick-action,html[data-theme="dark"] #receiptModalCard{background:#121d17!important;border-color:#24382c!important;color:#edf2ee!important;box-shadow:none!important}
+html[data-theme="dark"] .field,html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea,html[data-theme="dark"] .meter-track,html[data-theme="dark"] .topup-step,html[data-theme="dark"] .copy-btn{background:#18261f!important;border-color:#24382c!important;color:#edf2ee!important}
+html[data-theme="dark"] .copy-btn:hover,html[data-theme="dark"] .quick-action:hover,html[data-theme="dark"] .dash-tab-btn:hover{background:#1e3026!important;border-color:#52c496!important}
+html[data-theme="dark"] .dash-tab-btn,html[data-theme="dark"] .dash-bottom-btn{color:#9db3a6!important}
+html[data-theme="dark"] .dash-tab-btn[aria-selected="true"],html[data-theme="dark"] .topup-step-active{background:#0a3d2e!important;color:#52c496!important;border-color:#52c496!important}
+html[data-theme="dark"] .dash-bottom-btn[aria-selected="true"]{color:#52c496!important}
+html[data-theme="dark"] .meter-fill{background:linear-gradient(90deg,#52c496,#0a3d2e)!important}
+html[data-theme="dark"] .topup-method-logo,html[data-theme="dark"] .topup-method-logo-chip{background:#18261f!important;border-color:#24382c!important}
 </style>
 <script src="/js/date-format.js"></script>
 <script src="/js/i18n.js"></script>

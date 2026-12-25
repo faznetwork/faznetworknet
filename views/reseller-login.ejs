@@ -1,7 +1,7 @@
 <!doctype html>
 <% const brand = typeof brandSettings !== 'undefined' && brandSettings ? brandSettings : {}; const brandName = String(brand.company_name || ((typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK")); %>
 <html lang="en">
-<head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=darkfix4-20261213-dark-forest-b2-c360e-20261225"><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213-dark-forest-d3-20261225"><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
@@ -20,6 +20,18 @@
     button:hover:not(:disabled){background:#1e40af;border-color:#1e40af}
     button:disabled{opacity:.6;cursor:wait}.message{margin-top:16px;padding:12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;color:#334155;font-size:13px}.message.error{background:#fff1f2;border-color:#fecdd3;color:#9f1239}.brand-logo-img{width:130px;height:100px;object-fit:contain;margin-bottom:12px}.brand-has-logo .brand-name-text{display:none}
     .eyebrow{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eff6ff;border:1px solid #dbeafe;color:#1d4ed8;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-bottom:12px}
+    html[data-theme="dark"] body{background:#0d1511!important;color:#edf2ee!important}
+    html[data-theme="dark"] main{background:#121d17!important;border-color:#24382c!important;box-shadow:none!important}
+    html[data-theme="dark"] h1{color:#edf2ee!important}
+    html[data-theme="dark"] p,html[data-theme="dark"] label{color:#9db3a6!important}
+    html[data-theme="dark"] input,html[data-theme="dark"] select{background:#18261f!important;border-color:#24382c!important;color:#edf2ee!important}
+    html[data-theme="dark"] input:focus,html[data-theme="dark"] select:focus{border-color:#52c496!important;box-shadow:0 0 0 3px rgba(82,196,150,.2)!important}
+    html[data-theme="dark"] .eyebrow{background:#18261f!important;border-color:#24382c!important;color:#52c496!important}
+    html[data-theme="dark"] #forgotBox{background:#18261f!important;border-color:#24382c!important;color:#edf2ee!important}
+    html[data-theme="dark"] #forgotBox>div{color:#edf2ee!important}
+    html[data-theme="dark"] #forgotToggleBtn{color:#52c496!important}
+    html[data-theme="dark"] .message{background:#18261f!important;border-color:#24382c!important;color:#edf2ee!important}
+    html[data-theme="dark"] .message.error{background:#2a1414!important;border-color:#4a2222!important;color:#f0a3a3!important}
   </style>
 <script src="/js/i18n.js"></script>
 <meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>

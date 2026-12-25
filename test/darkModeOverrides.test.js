@@ -93,3 +93,35 @@ test("D1 + D2: zero legacy slate-navy hexes inside [data-theme=\"dark\"] blocks 
   const hotspotToolsCss = fs.readFileSync(path.join(root, "public/css/admin/060-mobile-drawer-and-hotspot-tools.css"), "utf8");
   assert.ok(hotspotToolsCss.includes(".voucher-card.template-basic{background:#fff!important"), "voucher print cards stay white");
 });
+
+test("D3: all standalone views synced off darkfix4, no color-scheme:light lock, Forest-Charcoal dark blocks present", () => {
+  const SLATE_HEX = /#(?:0b1220|111827|0f172a|1e293b|334155|475569|64748b|94a3b8|cbd5e1|e2e8f0|f1f5f9|f8fafc)\b/i;
+  const viewsDir = path.join(root, "views");
+  for (const f of fs.readdirSync(viewsDir).filter((x) => x.endsWith(".ejs"))) {
+    const src = fs.readFileSync(path.join(viewsDir, f), "utf8");
+    assert.ok(!src.includes("darkfix4-"), `${f} still has stale darkfix4- link`);
+  }
+
+  for (const rel of ["views/index.ejs", "views/saas-pricing.ejs"]) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.doesNotMatch(src, /:root\{color-scheme:\s*light/i, `${rel} has forced :root color-scheme:light`);
+  }
+
+  for (const rel of [
+    "views/index.ejs",
+    "views/saas-pricing.ejs",
+    "views/portal.ejs",
+    "views/customer-dashboard.ejs",
+    "views/customer-profile.ejs",
+    "views/reseller-login.ejs",
+    "public/css/reseller-workspace.css",
+  ]) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.ok(src.includes('html[data-theme="dark"]') && src.includes("#0d1511") && src.includes("#121d17"), `${rel} missing Forest-Charcoal dark rules`);
+    const darkLines = src.split(/\r?\n/).filter((line) => line.includes('data-theme="dark"') && line.includes("{"));
+    for (const line of darkLines) {
+      const decl = line.slice(line.indexOf("{"));
+      assert.doesNotMatch(decl, SLATE_HEX, `${rel} has slate hex in dark rule: ${line.trim()}`);
+    }
+  }
+});

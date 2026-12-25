@@ -18,7 +18,7 @@ const waLink = waDigits ? ("https://wa.me/" + waDigits) : ("tel:" + safeHelpline
 %>
 <!DOCTYPE html>
 <html lang="en">
-<head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=darkfix4-20261213-dark-forest-b2-c360e-20261225"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213-dark-forest-d3-20261225"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <meta name="description" content="<%= esc(brandName) %> White-Label ISP Billing &amp; Network Automation SaaS Pricing — customer-based plans for modern ISPs.">
@@ -29,7 +29,7 @@ const waLink = waDigits ? ("https://wa.me/" + waDigits) : ("tel:" + safeHelpline
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
-:root{color-scheme:light;--brand:#1d4ed8;--brand-dark:#1e40af}
+:root{--brand:#1d4ed8;--brand-dark:#1e40af}
 body{font-family:Inter,system-ui,sans-serif;background:#f8fafc;color:#0f172a}
 h1,h2,h3,.brand-word{font-family:"Plus Jakarta Sans",Inter,sans-serif}
 .brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}
@@ -60,6 +60,15 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
 .saas-marquee-pill{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;padding:8px 14px;border-radius:9999px;background:#ffffff;border:1px solid #e2e8f0;box-shadow:0 2px 8px rgba(15,23,42,.04);font-size:12px;font-weight:600;color:#334155}
 @keyframes saasMarqueeScroll{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(-50%,0,0)}}
 @media(prefers-reduced-motion:reduce){.saas-marquee-track{animation:none;flex-wrap:wrap;justify-content:center;width:auto}.saas-marquee-dup{display:none}}
+html[data-theme="dark"],html[data-theme="dark"] body{background:#0d1511!important;color:#edf2ee!important}
+html[data-theme="dark"] header,html[data-theme="dark"] header.mobile-nav-open #landingNav{background:#121d17!important;border-color:#24382c!important}
+html[data-theme="dark"] header a,html[data-theme="dark"] header nav a,html[data-theme="dark"] header .brand-word{color:#edf2ee!important}
+html[data-theme="dark"] main>section{background:#0d1511!important;border-color:#24382c!important}
+html[data-theme="dark"] .plan-card,html[data-theme="dark"] .plan-card-featured,html[data-theme="dark"] .saas-marquee-pill{background:#121d17!important;border-color:#24382c!important;color:#edf2ee!important;box-shadow:none!important}
+html[data-theme="dark"] .cta-secondary,html[data-theme="dark"] .online-payment-cta{background:#18261f!important;border-color:#24382c!important;color:#edf2ee!important}
+html[data-theme="dark"] footer{background:#0a110d!important;border-color:#24382c!important}
+html[data-theme="dark"] footer a,html[data-theme="dark"] footer p{color:#9db3a6!important}
+html[data-theme="dark"] footer #supportBtnFooter{color:#52c496!important}
 </style>
 <meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <body class="min-h-screen flex flex-col">

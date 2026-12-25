@@ -14,7 +14,7 @@ const waLink=waDigits?("https://wa.me/"+waDigits):("tel:"+safeHelpline.replace(/
 %>
 <!DOCTYPE html>
 <html lang="en">
-<head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=darkfix4-20261213-dark-forest-b2-c360e-20261225"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213-dark-forest-d3-20261225"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <meta name="description" content="<%= brandName %> refund and cancellation policy for manual mobile financial service payments verified by TrxID.">
@@ -25,7 +25,7 @@ const waLink=waDigits?("https://wa.me/"+waDigits):("tel:"+safeHelpline.replace(/
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
-:root{color-scheme:light;--bg:#f3f5f8;--brand:#1d4ed8;--brand-dark:#1e40af;--sky:#0284c7}
+:root{--bg:#f3f5f8;--brand:#1d4ed8;--brand-dark:#1e40af;--sky:#0284c7}
 html{background:#f3f5f8}
 *{scroll-behavior:smooth}
 body{font-family:Inter,sans-serif;background:#f3f5f8;color:#0f172a}
@@ -66,6 +66,19 @@ footer #supportBtnFooter:hover{color:#ffffff!important}
 footer .border-t{border-color:#1e293b!important}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 footer .text-slate-300{color:#cbd5e1!important}
+
+html[data-theme="dark"],html[data-theme="dark"] body{background:#0d1511!important;color:#edf2ee!important}
+html[data-theme="dark"] header,html[data-theme="dark"] header.mobile-nav-open #landingNav{background:#121d17!important;border-color:#24382c!important}
+html[data-theme="dark"] header a,html[data-theme="dark"] header nav a,html[data-theme="dark"] header .brand-word{color:#edf2ee!important}
+html[data-theme="dark"] .online-payment-cta,html[data-theme="dark"] .cta-secondary{background:#18261f!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] .form-card,html[data-theme="dark"] .package-card,html[data-theme="dark"] .package-card-featured,html[data-theme="dark"] .package-tab{background:#121d17!important;border-color:#24382c!important;color:#edf2ee!important;box-shadow:none!important}
+html[data-theme="dark"] .form-input,html[data-theme="dark"] select.form-input option{background:#18261f!important;color:#edf2ee!important;border-color:#24382c!important}
+html[data-theme="dark"] .form-label,html[data-theme="dark"] .package-tab small,html[data-theme="dark"] .plan-index{color:#9db3a6!important}
+html[data-theme="dark"] .eyebrow,html[data-theme="dark"] .plan-chip{background:#18261f!important;border-color:#24382c!important;color:#52c496!important}
+html[data-theme="dark"] .packages-shell,html[data-theme="dark"] main>section{background:#0d1511!important;border-color:#24382c!important}
+html[data-theme="dark"] footer{background:#0a110d!important;border-color:#24382c!important}
+html[data-theme="dark"] footer p,html[data-theme="dark"] footer a,html[data-theme="dark"] footer .text-slate-300{color:#9db3a6!important}
+html[data-theme="dark"] footer #supportBtnFooter{color:#52c496!important}
 </style>
 <meta name="color-scheme" content="light dark"><script>(function(){try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var t=null;try{t=localStorage.getItem("faz-theme");}catch(err){}if(t==="dark"||t==="light")return;var n=e.matches?"dark":"light";document.documentElement.dataset.theme=n;document.documentElement.setAttribute("data-bs-theme",n);});}catch(e){}})();</script></head>
 <body class="text-slate-900">
