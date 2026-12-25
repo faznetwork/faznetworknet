@@ -472,9 +472,10 @@
     accessBtn.title = t("router_remote_detecting", "Detecting router port…");
     try {
       var target = await api(base + "/access", { method: "POST", body: "{}" });
-      if (target.directUrl) {
-        if (win) win.location.href = target.directUrl;
-        else window.open(target.directUrl, "_blank", "noopener");
+      var openUrl = target.proxyUrl || target.directUrl;
+      if (openUrl) {
+        if (win) win.location.href = openUrl;
+        else window.open(openUrl, "_blank", "noopener");
       } else if (win) win.close();
       await load();
     } catch (e) {

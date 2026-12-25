@@ -233,7 +233,18 @@ app.use("/api/olt/sync-telemetry", express.raw({ type: () => true, limit: "1mb" 
 // /remote-router MUST stay mounted with express.raw BEFORE the global
 // json/urlencoded parsers: router login POST bodies are relayed raw
 // through the tunnel, and a parsed-then-rebuilt body breaks login.
-app.use("/remote-router",express.raw({type:()=>true,limit:"10mb"}));app.use(express.json({limit:"1mb"}));
+app.use("/remote-router",express.raw({type:()=>true,limit:"10mb"}));
+const routerRemoteControllerForProxy = require("./controllers/routerRemoteController");
+const routerProxyRaw = express.raw({ type: () => true, limit: "10mb" });
+const routerProxyAuth = [routerProxyRaw, requireAdmin, requireRole(["super_admin", "tenant_admin", "admin"])];
+app.all("/admin/router-proxy/:token", ...routerProxyAuth, (req, res) => {
+  if (!req.originalUrl.endsWith("/") && !req.originalUrl.includes("?")) {
+    return res.redirect(302, `/admin/router-proxy/${encodeURIComponent(req.params.token)}/`);
+  }
+  return routerRemoteControllerForProxy.handleProxyRequest(req, res);
+});
+app.all("/admin/router-proxy/:token/*", ...routerProxyAuth, routerRemoteControllerForProxy.handleProxyRequest);
+app.use(express.json({limit:"1mb"}));
 app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({type:"text/*"}));
 app.get("/payment",(req,res)=>res.sendFile(path.join(__dirname,"public","payment.html")));
 // Branding is read from a short-lived in-memory cache, never queried per EJS template.

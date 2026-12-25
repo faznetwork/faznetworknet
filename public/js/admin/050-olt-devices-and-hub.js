@@ -255,7 +255,7 @@
                         :raw.replace(/customer router/gi,'ONU / router');
                     throw new Error(msg);
                 }
-                const url=d.directUrl||d.tempForward?.url||null;
+                const url=d.proxyUrl||d.directUrl||d.tempForward?.url||null;
                 if(url){
                     if(win)win.location.href=url;else window.open(url,'_blank','noopener');
                     status('<div class="alert alert-success py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_action_done','Done.'))+' <a href="'+escapeHtml(url)+'" target="_blank" rel="noopener" class="text-break">'+escapeHtml(url)+'</a></div>');

@@ -6,6 +6,7 @@
 
 const db = require("../db");
 const service = require("../services/routerRemoteService");
+const proxyService = require("../services/routerRemoteProxyService");
 const { audit } = require("../services/auditService");
 
 const { requestTenantId: tenantIdOf } = require('../utils/customerIdentity');
@@ -61,12 +62,27 @@ exports.accessRouter = async (req, res) => {
         after: { port: target.port, protocol: target.protocol, method: target.method }
       });
     }
+    let proxyUrl = null;
+    try {
+      const proxySession = proxyService.createProxySession({
+        tenantId: tenantIdOf(req),
+        customerId: target.customer.id,
+        targetIp: target.liveIp,
+        targetPort: target.port,
+        protocol: target.protocol,
+        createdBy: req.session?.adminUser || req.session?.userId || null
+      });
+      proxyUrl = `/admin/router-proxy/${proxySession.token}/`;
+    } catch (_) {
+      proxyUrl = null;
+    }
     return res.json({
       success: true,
       online: true,
       liveIp: target.liveIp,
       liveIpSource: target.liveIpSource,
       directUrl: target.directUrl,
+      proxyUrl,
       port: target.port,
       protocol: target.protocol,
       portSource: target.portSource,
@@ -149,4 +165,27 @@ exports.updateRouterPublicSettings = async (req, res) => {
     });
     return res.json({ success: true, router: saved });
   } catch (error) { return sendError(res, error); }
+};
+
+exports.handleProxyRequest = async (req, res) => {
+  try {
+    const token = String(req.params.token || "").trim();
+    const tenantId = tenantIdOf(req);
+    const session = proxyService.getProxySession(token, tenantId);
+    if (!session) {
+      return res.status(404).send("Router proxy session expired or not found.");
+    }
+    const prefix = `/admin/router-proxy/${token}`;
+    const rawUrl = String(req.originalUrl || "/");
+    let forwardPath = "/";
+    if (rawUrl.startsWith(prefix)) {
+      forwardPath = rawUrl.slice(prefix.length) || "/";
+    } else if (req.params[0]) {
+      forwardPath = "/" + String(req.params[0]);
+    }
+    if (!forwardPath.startsWith("/")) forwardPath = "/" + forwardPath;
+    return await proxyService.proxyHttpRequest(req, res, session, forwardPath);
+  } catch (error) {
+    return sendError(res, error);
+  }
 };
