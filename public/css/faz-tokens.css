@@ -1247,3 +1247,40 @@ html[data-theme="dark"] table {
 html[data-theme="dark"] a {
   color: #52c496;
 }
+
+/* Customer 360 dark fix 2026-12-25: page <style> + Bootstrap load after tokens */
+html[data-theme="dark"] .hero,
+html[data-theme="dark"] .customer-info-panel,
+html[data-theme="dark"] .customer-info-accordion-shell,
+html[data-theme="dark"] .card {
+  background: #121d17 !important; background-color: #121d17 !important;
+  color: #edf2ee !important; border-color: #24382c !important;
+  --bs-card-bg: #121d17; --bs-card-color: #edf2ee; --bs-card-border-color: #24382c;
+  --bs-body-bg: #0d1511; --bs-body-color: #edf2ee;
+}
+html[data-theme="dark"] .hero #name,
+html[data-theme="dark"] .customer-info-kv > div:not(.label),
+html[data-theme="dark"] .customer-info-kv code,
+html[data-theme="dark"] .billing-compact-amount,
+html[data-theme="dark"] .topology-value { color: #edf2ee !important; }
+html[data-theme="dark"] .hero .small,
+html[data-theme="dark"] .customer-info-kv .label,
+html[data-theme="dark"] .billing-compact-meta,
+html[data-theme="dark"] .billing-compact-trx,
+html[data-theme="dark"] .topology-step,
+html[data-theme="dark"] .topology-detail { color: #9db3a6 !important; }
+html[data-theme="dark"] .customer-info-panel-head,
+html[data-theme="dark"] .customer-info-accordion > summary { border-color: #24382c !important; color: #edf2ee !important; }
+html[data-theme="dark"] .billing-compact-row,
+html[data-theme="dark"] .topology-node {
+  background: #18261f !important; border-color: #24382c !important; color: #edf2ee !important;
+}
+html[data-theme="dark"] .hero .btn-outline-secondary,
+html[data-theme="dark"] .hero .btn-light,
+html[data-theme="dark"] .customer360-action-dock .btn-outline-secondary,
+html[data-theme="dark"] .customer360-action-dock .btn-light {
+  background: #18261f !important; color: #edf2ee !important; border-color: #24382c !important;
+}
+html[data-theme="dark"] .customer-unverified-badge,
+html[data-theme="dark"] .customer-unverified-label { color: #e8c87e !important; }
+html[data-theme="dark"] td .badge { color: #edf2ee; }
