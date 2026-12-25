@@ -227,7 +227,7 @@ const SETTINGS_RULES={
  sms_provider_preset:{oneOf:["greenweb","alpha_sms","elitbuzz","custom"]},sms_api_url:{url:true,max:1000},sms_api_key:{secret:true,encrypt:true,max:1000},sms_sender_id:{max:80},sms_api_method:{oneOf:["GET","POST","POST_JSON","POST_FORM"]},
  sms_http_param_mapping:{json:true,max:4000},sms_device_url:{url:true,max:1000},sms_device_webhook_url:{url:true,max:1000},sms_device_token:{secret:true,encrypt:true,max:500},sms_device_http_method:{oneOf:["GET","POST","POST_JSON","POST_FORM"]},sms_device_param_mapping:{json:true,max:4000},
  notification_channel_sms_enabled:{bool:true},notification_channel_whatsapp_enabled:{bool:true},notification_channel_email_enabled:{bool:true},whatsapp_enabled:{bool:true},
- email_provider_mode:{oneOf:["resend","smtp","apps_script"]},resend_api_key:{secret:true,encrypt:true,max:300},email_reply_to:{email:true,max:254},email_apps_script_url:{appsScriptUrl:true,max:1000},email_apps_script_token:{secret:true,max:1000},smtp_host:{max:253},smtp_port:{numberMin:1,numberMax:65535},smtp_secure:{bool:true},smtp_username:{max:254},smtp_password:{secret:true,encrypt:true,max:1000},email_from_name:{max:160},email_from_address:{email:true,max:254},
+ email_provider_mode:{oneOf:["resend","smtp","apps_script"]},resend_api_key:{secret:true,encrypt:true,max:300},email_reply_to:{email:true,max:254},email_apps_script_url:{appsScriptUrl:true,max:1000},email_apps_script_token:{secret:true,encrypt:true,max:1000},smtp_host:{max:253},smtp_port:{numberMin:1,numberMax:65535},smtp_secure:{bool:true},smtp_username:{max:254},smtp_password:{secret:true,encrypt:true,max:1000},email_from_name:{max:160},email_from_address:{email:true,max:254},
  sms_event_expiry_warning:{bool:true},sms_event_payment_receipt:{bool:true},sms_event_line_expiry:{bool:true},sms_event_welcome:{bool:true},
  sms_template_expiry_warning:{max:1200},sms_template_payment_receipt:{max:1200},sms_template_line_block:{max:1200},sms_template_welcome:{max:1200},
  olt_outage_alert_enabled:{bool:true},olt_outage_min_offline_count:{numberMin:2,numberMax:500},olt_outage_cooldown_minutes:{numberMin:1,numberMax:1440},olt_outage_alert_phones:{max:500},olt_outage_alert_emails:{max:500},
@@ -240,7 +240,7 @@ olt_webui_url:{max:300},
  pgw_sslcommerz_store_id:{max:160},pgw_sslcommerz_store_passwd:{secret:true,encrypt:true,max:300},
  pgw_aamarpay_store_id:{max:160},pgw_aamarpay_signature_key:{secret:true,encrypt:true,max:300}
 };
-for(const type of ["hotspot","pppoe"])for(const event of ["payment","recharge","renewal","welcome","expiry_warning","expired"])for(const channel of ["sms","whatsapp","email"])SETTINGS_RULES["notification_rule_"+type+"_"+event+"_"+channel+"_enabled"]={bool:true};
+for(const type of ["hotspot","pppoe"])for(const event of ["payment","recharge","renewal","welcome","expiry_warning","expired","suspension"])for(const channel of ["sms","whatsapp","email"])SETTINGS_RULES["notification_rule_"+type+"_"+event+"_"+channel+"_enabled"]={bool:true};
 function validateSettingValue(key,value,rule){
  if(rule.bool)return parseBool(value)?"true":"false";
  if(rule.json){let parsed=value;if(typeof value==="string"){try{parsed=JSON.parse(value||"{}");}catch(_){throw new Error(key+" must be valid JSON.");}}if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error(key+" must be a JSON object.");if(Object.keys(parsed).length>40)throw new Error(key+" has too many parameters.");return JSON.stringify(parsed);}
@@ -260,7 +260,9 @@ function sanitizeSettingsOutput(map){
  const emailService=require("../services/emailService");
  const out={...map};
  const PGW_SECRET_KEYS=["pgw_bkash_app_key","pgw_bkash_app_secret","pgw_bkash_password","pgw_sslcommerz_store_passwd","pgw_aamarpay_signature_key"];
- for(const key of ["personal_payment_webhook_secret","sms_api_key","sms_device_token","smtp_password","resend_api_key","email_apps_script_token","mikrotik_password",...PGW_SECRET_KEYS])delete out[key];
+ for(const key of ["personal_payment_webhook_secret","sms_api_key","sms_device_token","smtp_password","resend_api_key","email_apps_script_token","mikrotik_password","olt_collector_token",...PGW_SECRET_KEYS])delete out[key];
+ out.has_olt_collector_token=Boolean(map.olt_collector_token);
+ out.olt_collector_token_masked=map.olt_collector_token?emailService.maskEmailSecret(map.olt_collector_token):null;
  for(const key of PGW_SECRET_KEYS){
   out[key+"_configured"]=Boolean(map[key]);
   out[key+"_masked"]=map[key]?emailService.maskEmailSecret(map[key]):null;

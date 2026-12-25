@@ -20,8 +20,8 @@ test("SMS history API applies filters, returns status totals, and never interpol
   await controller.list(req,res);
   assert.equal(res.statusCode,200);assert.equal(headers["Cache-Control"],"no-store");
   assert.equal(res.body.total,1);assert.equal(res.body.stats.sent,1);assert.equal(res.body.logs[0].recipient_phone,"01712345678");
-  assert.equal(calls[0].params[0],"pppoe");assert.equal(calls[0].params[1],"%0171%_ OR true%");assert.equal(calls[0].params[2],"sent");assert.equal(calls[1].params.at(-2),100);assert.equal(calls[1].params.at(-1),0);
-  assert.match(calls[0].sql,/user_type=\$1/);assert.match(calls[0].sql,/recipient_phone ILIKE \$2 OR message ILIKE \$2/);
+  assert.equal(calls[0].params[0],1);assert.equal(calls[0].params[1],"pppoe");assert.equal(calls[0].params[2],"%0171%_ OR true%");assert.equal(calls[0].params[3],"sent");assert.equal(calls[1].params.at(-2),100);assert.equal(calls[1].params.at(-1),0);
+  assert.match(calls[0].sql,/tenant_id=\$1/);assert.match(calls[0].sql,/user_type=\$2/);assert.match(calls[0].sql,/recipient_phone ILIKE \$3 OR message ILIKE \$3/);
  }finally{db.query=original;}
 });
 test("SMS history rejects unsupported filters without querying database",async()=>{
@@ -41,7 +41,7 @@ test("All customer type filter does not restrict user_type",async()=>{
 test("PPPoE and Unclassified filters remain separate",async()=>{
  const original=db.query;
  const run=async(userType)=>{const calls=[];db.query=async(sql,params)=>{calls.push({sql,params});if(sql.includes("COUNT(*)"))return {rows:[{total:0,sent:0,failed:0,skipped:0}]};return {rows:[]};};const res={statusCode:200,status(n){this.statusCode=n;return this;},set(){return this;},json(body){this.body=body;return this;}};await controller.list({query:{userType}},res);return {calls,res};};
- try{const pppoe=await run("pppoe"),legacy=await run("unclassified");assert.ok(pppoe.calls[0].sql.includes("user_type=$1"));assert.equal(pppoe.calls[0].sql.includes("IS NULL"),false);assert.ok(legacy.calls[0].sql.includes("user_type IS NULL"));}
+ try{const pppoe=await run("pppoe"),legacy=await run("unclassified");assert.ok(pppoe.calls[0].sql.includes("user_type=$2"));assert.equal(pppoe.calls[0].sql.includes("IS NULL"),false);assert.ok(legacy.calls[0].sql.includes("user_type IS NULL"));}
  finally{db.query=original;}
 });
 test("SMS history never lists staff or admin notification events",async()=>{
@@ -53,15 +53,15 @@ test("SMS history never lists staff or admin notification events",async()=>{
   assert.equal(res.statusCode,200);
   assert.equal(calls.length,2);
   for(const call of calls)assert.ok(call.sql.includes(controller.STAFF_EVENT_EXCLUSION),call.sql);
-  // The exclusion is a fixed clause: it adds no query parameters.
-  assert.equal(calls[0].params.length,0);
+  // Explicit tenant_id=$1 is the sole parameter when no filters are supplied.
+  assert.equal(calls[0].params.length,1);assert.equal(calls[0].params[0],1);
   // Customer events are not allowlisted away: manual and broadcast stay visible.
   assert.equal(calls[0].sql.includes("event_key IN"),false);
   // The email-channel filter still hides staff and admin emails.
   calls.length=0;
   await controller.list({query:{userType:"all",channel:"email"}},res);
   assert.ok(calls[0].sql.includes(controller.STAFF_EVENT_EXCLUSION));
-  assert.match(calls[0].sql,/channel=\$1/);
+  assert.match(calls[0].sql,/channel=\$2/);
  }finally{db.query=original;}
 });
 test("History UI uses one selected Delete action and defaults to All customers",()=>{

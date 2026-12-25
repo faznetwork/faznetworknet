@@ -143,7 +143,7 @@ async function dispatchNow({userType="pppoe",event="payment",to,recipient,phone,
   if(!validRecipient){if(channel==="email")console.info("[Email] Skipped: No email address found for customer: "+customerUsername);await recordSkipped(channel,recipient,channel==="email"?"missing_email":"invalid_phone");continue;}
   jobs.push([channel,async()=>{
    if(channel==="sms")return smsService.sendNotification({to:smsPhone,message:await textFor("sms"),event:smsEvent(eventName),variables:context,settings,useMessageDirectly:true,userType:type});
-   if(channel==="whatsapp")return whatsappService.sendMessage({to:recipientPhone,message:await textFor("whatsapp"),event:rawEvent||eventName,userType:type});
+   if(channel==="whatsapp")return whatsappService.sendMessage({to:recipientPhone,message:await textFor("whatsapp"),event:rawEvent||eventName,userType:type,failWhenDisconnected:true});
    const custom=await getCustomTemplate(type,rawEvent,eventName,"email");
    const defaults=defaultEmailTemplate(eventName,context);
    const subjectSource=custom&&custom.email_subject?custom.email_subject:defaults.subject;

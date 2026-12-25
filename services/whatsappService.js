@@ -1145,14 +1145,18 @@ function normalizeWhatsAppJid(value) {
 // 1's socket, and never an exception that would fail the whole notification
 // (the dispatcher maps `skipped` to a skipped channel result). A real
 // delivery failure from the socket still throws, exactly as before.
-async function sendMessage({ to, message, event = "manual", userType = null, sensitive = false, tenantId: explicitTenantId = null } = {}) {
+async function sendMessage({ to, message, event = "manual", userType = null, sensitive = false, tenantId: explicitTenantId = null, failWhenDisconnected = false } = {}) {
   const tenantId = resolveTenantId(explicitTenantId);
   const session = peekSession(tenantId);
   const history = require("./messageHistoryService");
-  let result = null, failure = null;
+  let result = null, failure = null, disconnectedFail = false;
   const body = String(message || "").slice(0, 4000);
   try {
     if (!session || !isSocketReady(session.socket, session.activeCreds, session.connection)) {
+      if (failWhenDisconnected) {
+        disconnectedFail = true;
+        return { success: false, error: "WhatsApp session disconnected" };
+      }
       return { success: false, skipped: true, reason: "WhatsApp is not linked for this tenant. Open Notification Hub and connect the WhatsApp device first." };
     }
     const jid = normalizeWhatsAppJid(to);
@@ -1164,8 +1168,8 @@ async function sendMessage({ to, message, event = "manual", userType = null, sen
   } finally {
     await history.recordMessage({
       channel: "whatsapp", to, message: sensitive ? "[sensitive message payload omitted]" : body, event,
-      status: failure ? "failed" : (result ? "sent" : "skipped"),
-      error: failure ? String(failure.message || failure) : (result ? null : "WhatsApp is not linked for this tenant."),
+      status: (failure || disconnectedFail) ? "failed" : (result ? "sent" : "skipped"),
+      error: failure ? String(failure.message || failure) : (disconnectedFail ? "WhatsApp session disconnected" : (result ? null : "WhatsApp is not linked for this tenant.")),
       gateway: "baileys",
       providerMessageId: result?.key?.id || null, userType
     });

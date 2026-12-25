@@ -691,6 +691,10 @@
   <div class="card card-custom border-0 shadow-sm">
     <div class="card-custom-header"><i class="bi bi-broadcast-pin text-success fs-5"></i><div><div class="fw-semibold">Universal Notification Hub</div><small class="text-muted fw-normal">Configure SMS, WhatsApp, and Email independently. Notifications are sent asynchronously and never block billing actions.</small></div></div>
     <div class="card-body p-4">
+      <div id="whatsappDisconnectedBanner" class="alert alert-danger d-none align-items-center justify-content-between flex-wrap gap-2 mb-3" role="alert">
+        <div><i class="bi bi-exclamation-triangle-fill me-2"></i><strong>WhatsApp Disconnected:</strong> WhatsApp notifications are enabled, but no WhatsApp session is connected. Outbound WhatsApp messages will fail until reconnected.</div>
+        <button type="button" class="btn btn-sm btn-danger text-nowrap" id="whatsappBannerReconnectBtn">Reconnect WhatsApp</button>
+      </div>
       <ul class="nav nav-pills gap-2 mb-4" id="notificationHubTabs" role="tablist">
         <li class="nav-item"><button class="nav-link active" type="button" data-notify-tab="sms">SMS Gateway</button></li>
         <li class="nav-item"><button class="nav-link" type="button" data-notify-tab="sms-history"><i class="bi bi-clock-history me-1"></i>SMS History</button></li>
@@ -866,7 +870,7 @@
           <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3"><div><h6 class="fw-bold mb-1">Custom Message Templates</h6><p class="small text-muted mb-0">Customize messages for each event and delivery channel. Unsaved templates continue to use the existing default messages.</p></div><span class="badge text-bg-success">Live variable preview</span></div>
           <div class="row g-3">
             <div class="col-md-7"><label class="form-label" for="notifyTemplateEvent">Notification Event</label><select id="notifyTemplateEvent" class="form-select">
-              <option value="pppoe_renewal">PPPoE Renewal</option><option value="pppoe_payment">PPPoE Payment Receipt</option><option value="pppoe_expiry_warning">PPPoE Expiry Warning</option><option value="pppoe_expired">PPPoE Expired / Disconnected</option><option value="hotspot_purchase">Hotspot Purchase</option><option value="hotspot_renewal">Hotspot Recharge / Renewal</option><option value="hotspot_expiry_warning">Hotspot Expiry Warning</option><option value="hotspot_expired">Hotspot Expired / Plan Ended</option><option value="welcome_message">Welcome Message</option>
+              <option value="pppoe_renewal">PPPoE Renewal</option><option value="pppoe_payment">PPPoE Payment Receipt</option><option value="pppoe_expiry_warning">PPPoE Expiry Warning</option><option value="pppoe_expired">PPPoE Expired / Disconnected</option><option value="pppoe_suspended">PPPoE Suspended</option><option value="hotspot_purchase">Hotspot Purchase</option><option value="hotspot_renewal">Hotspot Recharge / Renewal</option><option value="hotspot_expiry_warning">Hotspot Expiry Warning</option><option value="hotspot_expired">Hotspot Expired / Plan Ended</option><option value="welcome_message">Welcome Message</option>
             </select></div>
             <div class="col-md-5"><label class="form-label" for="notifyTemplateChannel">Channel</label><select id="notifyTemplateChannel" class="form-select"><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="email">Email</option></select></div>
             <div class="col-12" id="notifyTemplateSubjectWrap" style="display:none"><label class="form-label" for="notifyTemplateSubject">Email Subject</label><input id="notifyTemplateSubject" class="form-control" maxlength="200" placeholder="Service renewal confirmed - {company_name}"></div>
@@ -1544,7 +1548,7 @@
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
     <script src="/js/save-state-helper.js?v=phase2-dirty-20261217"></script>
-    <script src="/js/admin-app.js?v=zone-pill-20261225-no-sync-expired-btn-20261219-c360-phase1-network-incidents-v1-olt-rail-cleanup-20261220-zone-coverage-v2-subzone-customers-v1-mobile-ui-fix-20261220-customer-toolbar-v1-olt-noc-v4-20261220-zones-rail-20261220-dashboard-phase1-20261220-payments-p2-v2-dashboard-charts-v2-customers-p2-v1-vpn-hybrid-v2-mk-live-v4-hs-p3c-customer-toolbar-v1-reports-8-6-20261225-dark-forest-b1-c360e-20261225-olt-noc-v4-20261220"></script>
+    <script src="/js/admin-app.js?v=zone-pill-20261225-no-sync-expired-btn-20261219-c360-phase1-network-incidents-v1-olt-rail-cleanup-20261220-zone-coverage-v2-subzone-customers-v1-mobile-ui-fix-20261220-customer-toolbar-v1-olt-noc-v4-20261220-zones-rail-20261220-dashboard-phase1-20261220-payments-p2-v2-dashboard-charts-v2-customers-p2-v1-vpn-hybrid-v2-mk-live-v4-hs-p3c-customer-toolbar-v1-settings-p12-20261225-dark-forest-b1-c360e-20261225-olt-noc-v4-20261220"></script>
     <script src="/js/router-remote.js?v=static-ip-pool-modal-20261218-manage-router-v1-c360-phase1" defer></script>
     <script src="/js/rbac-sidebar.js?v=hotspot-hardening-20261217-manage-router-v1" defer></script>
     
