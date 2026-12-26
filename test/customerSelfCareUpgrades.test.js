@@ -262,3 +262,46 @@ test('Speed test ping, clamped download size, upload byte count and 413 cap', as
   );
   assert.equal(bigRes.statusCode, 413);
 });
+
+test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal theme, 4-tab i18n parity & sw.js v3', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const view = fs.readFileSync(path.join(root, 'views', 'customer-dashboard.ejs'), 'utf8');
+  const sw = fs.readFileSync(path.join(root, 'public', 'sw.js'), 'utf8');
+  const en = JSON.parse(fs.readFileSync(path.join(root, 'public', 'locales', 'en.json'), 'utf8'));
+  const bn = JSON.parse(fs.readFileSync(path.join(root, 'public', 'locales', 'bn.json'), 'utf8'));
+
+  // Fonts & tabular-nums
+  assert.ok(view.includes('Google+Sans') && view.includes('Google Sans'), 'Google Sans font loaded');
+  assert.ok(view.includes('Hind+Siliguri') && view.includes('Hind Siliguri'), 'Hind Siliguri font loaded');
+  assert.ok(view.includes('Noto+Sans+Bengali') && view.includes('Noto Sans Bengali'), 'Noto Sans Bengali font loaded');
+  assert.ok(view.includes('tabular-nums'), 'tabular-nums enabled for numeric readouts');
+
+  // Zero forbidden slate hexes or slate-* / bg-blue-* classes
+  const FORBIDDEN_SLATE = /#(?:0f172a|1e293b|334155|475569|64748b|94a3b8|cbd5e1|e2e8f0|f1f5f9|f8fafc)\b/i;
+  assert.doesNotMatch(view, FORBIDDEN_SLATE, 'customer-dashboard.ejs must have 0 forbidden slate hexes');
+  assert.doesNotMatch(view, /\bslate-\d+\b/, 'customer-dashboard.ejs must have 0 slate-* classes');
+  assert.doesNotMatch(view, /\bbg-blue-\d+\b/, 'customer-dashboard.ejs must have 0 bg-blue-* classes');
+
+  // Forest-charcoal dark mode + warm-stone light mode tokens
+  assert.ok(view.includes('#fafaf9') && view.includes('#1c1917'), 'Warm-stone light palette present');
+  assert.ok(view.includes('#0d1511') && view.includes('#121d17') && view.includes('#52c496'), 'Forest-charcoal dark palette present');
+
+  // Dynamic branding & 4-tab structure
+  assert.ok(view.includes('isRootTenant') && view.includes('FAZ Care Support'), 'Dynamic FAZ Care Support branding present');
+  assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
+  assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
+
+  // Service worker v3
+  assert.ok(sw.includes('faz-selfcare-shell-v3'), 'sw.js bumped to faz-selfcare-shell-v3');
+
+  // Locale parity
+  const enKeys = Object.keys(en);
+  const bnKeys = Object.keys(bn);
+  assert.equal(enKeys.length, bnKeys.length, 'en.json and bn.json must have identical key count');
+  for (const k of ['dashboard_tab_support', 'sc_live_speed', 'sc_speedtest_title', 'sc_onu_title', 'sc_pppoe_refresh', 'sc_support_6digit_title']) {
+    assert.ok(typeof en[k] === 'string' && en[k].length > 0, `en.json missing ${k}`);
+    assert.ok(typeof bn[k] === 'string' && bn[k].length > 0, `bn.json missing ${k}`);
+  }
+});
