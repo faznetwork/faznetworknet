@@ -65,7 +65,7 @@ test('GET /api/customer/onu scopes by tenant_id and handles unlinked vs linked O
   await controller.getOnuStatus(req, res);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body, { success: true, linked: false });
-  assert.ok(seenSql.some((s) => /FROM customers WHERE tenant_id=\$2/.test(s)));
+  assert.ok(seenSql.some((s) => /FROM customers c[\s\S]*WHERE c\.tenant_id=\$2/.test(s)));
   assert.ok(seenSql.some((s) => /FROM olt_onu_inventory o/.test(s) && /o\.tenant_id=\$1/.test(s)));
 
   // Now linked ONU
@@ -152,7 +152,7 @@ test('POST /api/customer/onu/reboot and /reset ignore forged body IDs (zero IDOR
 test('POST /api/customer/pppoe/refresh kicks session and enforces 60s cooldown', async (t) => {
   controller._testHelpers.actionCooldowns.clear();
   t.mock.method(db, 'query', async () => ({
-    rows: [{ id: 5, tenant_id: 2, username: '10009', router_device_id: 3 }]
+    rows: [{ id: 5, tenant_id: 2, username: '10009', router_id: 3 }]
   }));
   let kickedUser = null;
   controller._testHelpers.setHardwareDeps({
@@ -293,8 +293,18 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v3
-  assert.ok(sw.includes('faz-selfcare-shell-v3'), 'sw.js bumped to faz-selfcare-shell-v3');
+  // Service worker v4
+  assert.ok(sw.includes('faz-selfcare-shell-v4'), 'sw.js bumped to faz-selfcare-shell-v4');
+
+  // Regression: controller must not query nonexistent caller_id/router_device_id on customers or customer_id on olt_onu_inventory
+  const ctrlSrc = fs.readFileSync(path.join(root, 'controllers', 'customerSelfCareController.js'), 'utf8');
+  assert.doesNotMatch(ctrlSrc, /(?:SELECT|,)\s*(?:c\.)?caller_id\b[^;]*FROM\s+customers\b/i, 'must not select caller_id directly from customers');
+  assert.doesNotMatch(ctrlSrc, /\brouter_device_id\b/, 'must use router_id, not router_device_id');
+  assert.doesNotMatch(ctrlSrc, /olt_onu_inventory[^;]*customer_id/i, 'must not reference nonexistent olt_onu_inventory.customer_id');
+
+  // Regression: fetchLiveSpeedOnce must read downloadMbps/uploadMbps without !d.available gate
+  assert.ok(view.includes('d.downloadMbps') && view.includes('d.uploadMbps'), 'customer-dashboard.ejs must read downloadMbps and uploadMbps');
+  assert.ok(!view.includes('!d.available'), 'customer-dashboard.ejs must not gate live speed on !d.available');
 
   // Verify EJS renders cleanly for both root tenant and SaaS tenant
   const ejs = require('ejs');

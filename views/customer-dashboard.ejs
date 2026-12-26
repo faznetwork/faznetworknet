@@ -466,6 +466,11 @@
   }
 
   // Live Speed polling (5s only when Overview is active AND document is visible)
+  const fmtLiveRate=mbps=>{
+   const m=Math.max(0,Number(mbps)||0);
+   if(m>0&&m<1)return (m*1000).toFixed(1)+" Kbps";
+   return m.toFixed(2)+" Mbps";
+  };
   async function fetchLiveSpeedOnce(){
    if(liveSpeedInFlight||selfCareActiveTab!=="overview"||document.visibilityState!=="visible")return;
    const rxEl=$("liveSpeedRx"),txEl=$("liveSpeedTx"),metaEl=$("liveSpeedMeta");
@@ -474,14 +479,19 @@
    try{
     const r=await fetch("/api/customer/live-speed",{headers:{Accept:"application/json"},credentials:"same-origin"});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok||!d.success||!d.available){
+    if(!r.ok||!d.success){
      rxEl.textContent="—";txEl.textContent="—";
      if(metaEl)metaEl.textContent=tr("sc_live_unavailable","Live speed unavailable");
      return;
     }
-    rxEl.textContent=Number(d.rxMbps||0).toFixed(2)+" Mbps";
-    txEl.textContent=Number(d.txMbps||0).toFixed(2)+" Mbps";
-    if(metaEl)metaEl.textContent=(d.interface?d.interface+" · ":"")+tr("sc_live_speed_sub","Real-time bandwidth on your connection");
+    if(!d.online){
+     rxEl.textContent="0.00 Mbps";txEl.textContent="0.00 Mbps";
+     if(metaEl)metaEl.textContent=tr("sc_status_offline","Offline");
+     return;
+    }
+    rxEl.textContent=fmtLiveRate(d.downloadMbps);
+    txEl.textContent=fmtLiveRate(d.uploadMbps);
+    if(metaEl)metaEl.textContent=tr("sc_live_speed_sub","Real-time bandwidth on your connection");
    }catch(_){
     if(metaEl)metaEl.textContent=tr("sc_live_unavailable","Live speed unavailable");
    }finally{liveSpeedInFlight=false;}

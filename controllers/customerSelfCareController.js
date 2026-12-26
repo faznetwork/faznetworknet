@@ -39,8 +39,15 @@ async function resolveWalletCustomer(req,res){
  const s=readToken(req);
  if(!s){res.status(401).json({success:false,message:"Please sign in to view your account."});return null;}
  if(s.type!=="pppoe"){res.status(400).json({success:false,message:"This service is for PPPoE subscribers."});return null;}
- const tid=Number(s.tenantId||req.tenantId||req.tenant?.id||1);
- const q=await db.query("SELECT id,tenant_id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew,package_name,profile,monthly_bill,router_mac,onu_mac,caller_id,router_device_id FROM customers WHERE tenant_id=$2 AND LOWER(username)=LOWER($1) LIMIT 1",[s.sub,tid]);
+ const tid=Number(s.tenantId||s.tenant_id||req.tenantId||req.tenant?.id||1);
+ const q=await db.query(
+  `SELECT c.id,c.tenant_id,c.username,c.phone,c.whatsapp_phone,c.wallet_balance,c.wallet_auto_renew,c.package_name,c.profile,c.monthly_bill,c.router_mac,c.onu_mac,c.router_id,u.caller_id
+     FROM customers c
+     LEFT JOIN pppoe_users u ON u.tenant_id=c.tenant_id AND LOWER(u.username)=LOWER(c.username)
+    WHERE c.tenant_id=$2 AND LOWER(c.username)=LOWER($1)
+    LIMIT 1`,
+  [s.sub,tid]
+ );
  const customer=q.rows[0]||null;
  if(!customer){res.status(404).json({success:false,message:"PPPoE account could not be found."});return null;}
  return {session:s,customer};
@@ -635,7 +642,7 @@ async function findCustomerLinkedOnu(customer){
  const onuMac=normalizeMac(customer?.onu_mac);
  const routerMac=normalizeMac(customer?.router_mac);
  const callerMac=normalizeMac(customer?.caller_id);
- const learnedCandidates=[routerMac,callerMac].filter(Boolean);
+ const learnedCandidates=[...new Set([routerMac,callerMac].filter(Boolean).flatMap(m=>[m.toUpperCase(),m.toLowerCase()]))];
  if(!onuMac&&!learnedCandidates.length)return null;
  const r=await db.query(
   `SELECT o.olt_device_id,o.onu_id,o.pon_port,o.onu_mac,o.status,o.rx_power_dbm,o.tx_power_dbm,o.observed_at
@@ -740,8 +747,8 @@ async function refreshPppoeSession(req,res){
    return res.status(429).json({success:false,error:`Please wait ${cd.retryAfterSec}s before refreshing again.`,retryAfterSec:cd.retryAfterSec});
   }
   const mt=hardwareDepsOverride.mikrotikService||mikrotikService;
-  const routerSvc=customer.router_device_id&&typeof mt.getMikroTikService==="function"
-   ? await mt.getMikroTikService(customer.router_device_id)
+  const routerSvc=customer.router_id&&typeof mt.getMikroTikService==="function"
+   ? await mt.getMikroTikService(customer.router_id)
    : mt;
   const result=await withTimeout(routerSvc.kickActiveUser(customer.username),"Customer PPPoE refresh",7000);
   markCooldown(customer.tenant_id,customer.id,"pppoe_refresh",cooldownSec);
