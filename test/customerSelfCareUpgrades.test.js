@@ -293,8 +293,10 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v14 & Billing Cycle + Today Data Usage / SSLCommerz-style Pay Portal Modal / zero TrxID form / default bn
-  assert.ok(sw.includes('faz-selfcare-shell-v14'), 'sw.js bumped to faz-selfcare-shell-v14');
+  // Service worker v15 & Billing Cycle + Today Data Usage / SSLCommerz-style Pay Portal Modal / Cloudflare Speed Test / zero TrxID form
+  assert.ok(sw.includes('faz-selfcare-shell-v15'), 'sw.js bumped to faz-selfcare-shell-v15');
+  assert.ok(view.includes('speed.cloudflare.com') && view.includes('/api/customer/speedtest/ping'), 'Speed test uses Cloudflare Edge with server fallback');
+  assert.ok(view.includes('faz-logo.png'), 'Transparent web logo asset wired');
   assert.ok(view.includes('usageTotalPill') && view.includes('usagePanelCycle') && view.includes('usagePanelToday') && view.includes('sc-usage-svg-line'), 'Data Usage Billing Cycle SVG graph & Today tab present');
   assert.ok(view.includes('payPortalModal') && view.includes('/img/mfs/bkash-logo.png') && view.includes('/img/mfs/nagad-logo.png'), 'SSLCommerz-style Pay Portal Modal with original bKash/Nagad logos present');
   assert.ok(!view.includes('renewForm') && !view.includes('renewTrx'), 'customer-dashboard.ejs must not contain manual TrxID renewForm');

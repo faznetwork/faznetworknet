@@ -12,8 +12,8 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
  <meta name="apple-mobile-web-app-title" content="<%= careBrandTitle %>">
  <link rel="manifest" href="/manifest.json">
- <link rel="apple-touch-icon" sizes="192x192" href="/img/pwa/icon-192.png">
- <link rel="icon" type="image/png" sizes="192x192" href="/img/pwa/icon-192.png">
+ <link rel="apple-touch-icon" sizes="192x192" href="/img/pwa/icon-192.png?v=32">
+ <link rel="icon" type="image/png" sizes="192x192" href="/img/pwa/icon-192.png?v=32">
  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
  <script>
@@ -236,7 +236,9 @@
   <div class="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6 lg:px-8">
    <a href="/customer/dashboard" class="flex min-w-0 items-center gap-2 text-decoration-none">
     <% if (brand.logo_url) { %>
-     <img src="<%= brand.logo_url %>" alt="<%= brandName %>" class="h-8 w-auto max-w-[110px] shrink-0 rounded bg-white px-1.5 py-0.5 object-contain">
+     <img src="<%= brand.logo_url %>" alt="<%= brandName %>" class="h-8 w-auto max-w-[110px] shrink-0 object-contain">
+    <% } else if (isRootBrand) { %>
+     <img src="/img/faz-logo.png?v=32" alt="<%= brandName %>" class="h-8 w-auto max-w-[110px] shrink-0 object-contain">
     <% } else { %>
      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white text-xs font-extrabold" style="color:var(--sc-brand)"><%= brandInitials %></span>
     <% } %>
@@ -741,7 +743,81 @@
   }
   document.addEventListener("visibilitychange",syncLiveSpeedPolling);
 
-  // Built-In Speed Test
+  // Built-In Multi-Stream Speed Test (Cloudflare Edge + automatic local server fallback)
+  function randomPayload(bytesLen){
+   const buf=new Uint8Array(bytesLen);
+   if(window.crypto&&typeof window.crypto.getRandomValues==="function"){
+    for(let off=0;off<bytesLen;off+=65536){
+     window.crypto.getRandomValues(buf.subarray(off,Math.min(bytesLen,off+65536)));
+    }
+   }
+   return buf;
+  }
+  async function runCloudflareSpeedTest(pingEl,dlEl,ulEl){
+   const cfBase="https://speed.cloudflare.com";
+   // 1. Ping: 5 tiny requests, discard 1st cold TLS handshake, median of remaining 4
+   const rtts=[];
+   for(let i=0;i<5;i++){
+    const t0=performance.now();
+    const pr=await fetch(cfBase+"/__down?bytes=0&t="+Date.now()+"_"+i,{cache:"no-store",mode:"cors"});
+    if(!pr.ok)throw new Error("CF ping failed");
+    await pr.arrayBuffer();
+    if(i>0)rtts.push(performance.now()-t0);
+   }
+   rtts.sort((a,b)=>a-b);
+   const medPing=rtts.length?Math.round(rtts[Math.floor(rtts.length/2)]):0;
+   if(pingEl)pingEl.textContent=medPing+" ms";
+
+   // 2. Download: 4 parallel streams over ~4s window, discarding first 400ms slow-start ramp
+   const dlCtrl=new AbortController();
+   const dlStart=performance.now();
+   let dlRampEnd=dlStart+400,dlBytes=0;
+   const dlTimer=setTimeout(()=>dlCtrl.abort(),4200);
+   const dlStream=async idx=>{
+    const resp=await fetch(cfBase+"/__down?bytes=10000000&t="+Date.now()+"_"+idx,{cache:"no-store",mode:"cors",signal:dlCtrl.signal});
+    if(!resp.ok)throw new Error("CF down failed");
+    if(resp.body&&typeof resp.body.getReader==="function"){
+     const reader=resp.body.getReader();
+     while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      const now=performance.now();
+      if(now>=dlRampEnd&&value){
+       dlBytes+=value.byteLength;
+       const sec=Math.max(0.1,(now-dlRampEnd)/1000);
+       if(dlEl)dlEl.textContent=((dlBytes*8)/sec/1e6).toFixed(2)+" Mbps";
+      }
+     }
+    }else{
+     const buf=await resp.arrayBuffer();
+     dlBytes+=buf.byteLength;
+    }
+   };
+   try{await Promise.all([0,1,2,3].map(dlStream));}catch(e){if(e?.name!=="AbortError"&&dlBytes===0)throw e;}
+   finally{clearTimeout(dlTimer);}
+   const dlElapsed=Math.max(0.25,(performance.now()-dlRampEnd)/1000);
+   if(dlBytes<=0)throw new Error("CF download empty");
+   if(dlEl)dlEl.textContent=((dlBytes*8)/dlElapsed/1e6).toFixed(2)+" Mbps";
+
+   // 3. Upload: 4 parallel streams posting 2MB random payloads over ~3.5-4s
+   const upChunk=randomPayload(2*1024*1024);
+   const ulCtrl=new AbortController();
+   const ulStart=performance.now();
+   let ulBytes=0;
+   const ulTimer=setTimeout(()=>ulCtrl.abort(),4000);
+   const ulStream=async()=>{
+    const ur=await fetch(cfBase+"/__up",{method:"POST",mode:"cors",body:upChunk,signal:ulCtrl.signal});
+    if(!ur.ok)throw new Error("CF up failed");
+    ulBytes+=upChunk.byteLength;
+    const sec=Math.max(0.2,(performance.now()-ulStart)/1000);
+    if(ulEl)ulEl.textContent=((ulBytes*8)/sec/1e6).toFixed(2)+" Mbps";
+   };
+   try{await Promise.all([0,1,2,3].map(ulStream));}catch(e){if(e?.name!=="AbortError"&&ulBytes===0)throw e;}
+   finally{clearTimeout(ulTimer);}
+   const ulElapsed=Math.max(0.25,(performance.now()-ulStart)/1000);
+   if(ulBytes<=0)throw new Error("CF upload empty");
+   if(ulEl)ulEl.textContent=((ulBytes*8)/ulElapsed/1e6).toFixed(2)+" Mbps";
+  }
   async function runSpeedTest(){
    if(speedTestRunning)return;
    const btn=$("speedTestBtn"),statusEl=$("speedTestStatus"),pingEl=$("speedTestPing"),dlEl=$("speedTestDown"),ulEl=$("speedTestUp");
@@ -751,35 +827,41 @@
    btn.innerHTML='<span class="spinner mr-1.5"></span>'+esc(tr("sc_speedtest_running","Testing..."));
    if(statusEl)statusEl.textContent=tr("sc_speedtest_running","Testing...");
    try{
-    const pings=[];
-    for(let i=0;i<3;i++){
-     const t0=performance.now();
-     const pr=await fetch("/api/customer/speedtest/ping?t="+Date.now()+"_"+i,{cache:"no-store",credentials:"same-origin"});
-     if(pr.status===429){const pd=await pr.json().catch(()=>({}));throw Object.assign(new Error(pd.error||"Cooldown active"),{retryAfterSec:pd.retryAfterSec});}
-     if(pr.ok)pings.push(performance.now()-t0);
+    let usedCf=false;
+    try{
+     await runCloudflareSpeedTest(pingEl,dlEl,ulEl);
+     usedCf=true;
+    }catch(_cfErr){
+     const pings=[];
+     for(let i=0;i<3;i++){
+      const t0=performance.now();
+      const pr=await fetch("/api/customer/speedtest/ping?t="+Date.now()+"_"+i,{cache:"no-store",credentials:"same-origin"});
+      if(pr.status===429){const pd=await pr.json().catch(()=>({}));throw Object.assign(new Error(pd.error||"Cooldown active"),{retryAfterSec:pd.retryAfterSec});}
+      if(pr.ok)pings.push(performance.now()-t0);
+     }
+     const avgPing=pings.length?Math.round(pings.reduce((a,b)=>a+b,0)/pings.length):0;
+     if(pingEl)pingEl.textContent=avgPing+" ms";
+
+     const dlStart=performance.now();
+     const dlRes=await fetch("/api/customer/speedtest/download?bytes=2097152&t="+Date.now(),{cache:"no-store",credentials:"same-origin"});
+     if(dlRes.status===429){const dd=await dlRes.json().catch(()=>({}));throw Object.assign(new Error(dd.error||"Cooldown active"),{retryAfterSec:dd.retryAfterSec});}
+     if(!dlRes.ok)throw new Error("Download test failed");
+     const dlBuf=await dlRes.arrayBuffer();
+     const dlSec=Math.max(0.05,(performance.now()-dlStart)/1000);
+     const dlMbps=((dlBuf.byteLength*8)/dlSec/1e6).toFixed(2);
+     if(dlEl)dlEl.textContent=dlMbps+" Mbps";
+
+     const upBytes=1024*1024;
+     const payload=new Uint8Array(upBytes);
+     const ulStart=performance.now();
+     const ulRes=await fetch("/api/customer/speedtest/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream"},credentials:"same-origin",body:payload});
+     if(ulRes.status===429){const ud=await ulRes.json().catch(()=>({}));throw Object.assign(new Error(ud.error||"Cooldown active"),{retryAfterSec:ud.retryAfterSec});}
+     if(!ulRes.ok)throw new Error("Upload test failed");
+     const ulSec=Math.max(0.05,(performance.now()-ulStart)/1000);
+     const ulMbps=((upBytes*8)/ulSec/1e6).toFixed(2);
+     if(ulEl)ulEl.textContent=ulMbps+" Mbps";
     }
-    const avgPing=pings.length?Math.round(pings.reduce((a,b)=>a+b,0)/pings.length):0;
-    if(pingEl)pingEl.textContent=avgPing+" ms";
-
-    const dlStart=performance.now();
-    const dlRes=await fetch("/api/customer/speedtest/download?bytes=2097152&t="+Date.now(),{cache:"no-store",credentials:"same-origin"});
-    if(dlRes.status===429){const dd=await dlRes.json().catch(()=>({}));throw Object.assign(new Error(dd.error||"Cooldown active"),{retryAfterSec:dd.retryAfterSec});}
-    if(!dlRes.ok)throw new Error("Download test failed");
-    const dlBuf=await dlRes.arrayBuffer();
-    const dlSec=Math.max(0.05,(performance.now()-dlStart)/1000);
-    const dlMbps=((dlBuf.byteLength*8)/dlSec/1e6).toFixed(2);
-    if(dlEl)dlEl.textContent=dlMbps+" Mbps";
-
-    const upBytes=1024*1024;
-    const payload=new Uint8Array(upBytes);
-    const ulStart=performance.now();
-    const ulRes=await fetch("/api/customer/speedtest/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream"},credentials:"same-origin",body:payload});
-    if(ulRes.status===429){const ud=await ulRes.json().catch(()=>({}));throw Object.assign(new Error(ud.error||"Cooldown active"),{retryAfterSec:ud.retryAfterSec});}
-    if(!ulRes.ok)throw new Error("Upload test failed");
-    const ulSec=Math.max(0.05,(performance.now()-ulStart)/1000);
-    const ulMbps=((upBytes*8)/ulSec/1e6).toFixed(2);
-    if(ulEl)ulEl.textContent=ulMbps+" Mbps";
-    if(statusEl)statusEl.textContent=tr("sc_speedtest_done","Speed test completed.");
+    if(statusEl)statusEl.textContent=tr("sc_speedtest_done","Speed test completed.")+(usedCf?" (Cloudflare Edge)":"");
    }catch(err){
     if(err&&err.retryAfterSec){
      if(statusEl)statusEl.textContent=tr("sc_speedtest_cooldown","Please wait {sec}s before running another speed test.",{sec:err.retryAfterSec});

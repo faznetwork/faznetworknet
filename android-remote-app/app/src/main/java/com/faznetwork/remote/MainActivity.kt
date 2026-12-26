@@ -33,6 +33,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import okhttp3.MediaType.Companion.toMediaType
@@ -59,6 +60,7 @@ class MainActivity : Activity() {
     private lateinit var webViewContainer: LinearLayout
     private lateinit var nativeSupportContainer: ScrollView
     private lateinit var webView: WebView
+    private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var progressBar: ProgressBar
     private lateinit var webLoadingOverlay: LinearLayout
     private lateinit var offlineView: LinearLayout
@@ -79,13 +81,13 @@ class MainActivity : Activity() {
     private val server = NetworkHelper.PANEL_BASE_URL
     private var wifi = WifiInfo("", "", false, false, "none", "")
 
-    // Brand palette
-    private val navy = Color.parseColor("#0A192F")
-    private val navyBlue = Color.parseColor("#103A71")
-    private val primaryBlue = Color.parseColor("#0B57D0")
-    private val slateBg = Color.parseColor("#F3F6FA")
-    private val ink = Color.parseColor("#0F172A")
-    private val muted = Color.parseColor("#475569")
+    // Brand palette (Obsidian Charcoal + Warm-Stone)
+    private val navy = Color.parseColor("#18181B")
+    private val navyBlue = Color.parseColor("#27272A")
+    private val primaryBlue = Color.parseColor("#18181B")
+    private val slateBg = Color.parseColor("#FAFAF9")
+    private val ink = Color.parseColor("#1C1917")
+    private val muted = Color.parseColor("#57534E")
     private val green = Color.parseColor("#137333")
     private val greenBg = Color.parseColor("#E6F4EA")
     private val amber = Color.parseColor("#B06000")
@@ -203,6 +205,7 @@ class MainActivity : Activity() {
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
                     webLoadingOverlay.visibility = View.GONE
+                    swipeRefresh.isRefreshing = false
                     CookieManager.getInstance().flush()
                 }
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -220,6 +223,7 @@ class MainActivity : Activity() {
                 }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     if (request?.isForMainFrame == true) {
+                        swipeRefresh.isRefreshing = false
                         webLoadingOverlay.visibility = View.GONE
                         webView.visibility = View.GONE
                         offlineView.visibility = View.VISIBLE
@@ -227,6 +231,7 @@ class MainActivity : Activity() {
                 }
                 override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
                     if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 500) {
+                        swipeRefresh.isRefreshing = false
                         webLoadingOverlay.visibility = View.GONE
                         webView.visibility = View.GONE
                         offlineView.visibility = View.VISIBLE
@@ -250,7 +255,14 @@ class MainActivity : Activity() {
                 }
             }
         }
-        webStage.addView(webView)
+        swipeRefresh = SwipeRefreshLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+            setColorSchemeColors(Color.parseColor("#18181B"))
+            setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
+            setOnRefreshListener { webView.reload() }
+            addView(webView)
+        }
+        webStage.addView(swipeRefresh)
 
         webLoadingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -335,7 +347,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun isNativeApp(): Boolean = true
         @JavascriptInterface
-        fun getAppVersion(): String = "3.1"
+        fun getAppVersion(): String = "3.2"
     }
 
     private fun showNativeSupport() {
@@ -479,7 +491,7 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(22), dp(20), dp(22))
         }
         val logoBox = FrameLayout(this).apply {
-            background = rounded(Color.parseColor("#16365E"), 14)
+            background = rounded(Color.parseColor("#27272A"), 14)
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
         }
         logoBox.addView(ImageView(this).apply {
@@ -558,7 +570,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 layoutParams = lp(top = 16)
             }
-            row.addView(iconBadge(icon, primaryBlue, Color.parseColor("#E8F0FE")))
+            row.addView(iconBadge(icon, primaryBlue, Color.parseColor("#F5F5F4")))
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) }
@@ -592,13 +604,13 @@ class MainActivity : Activity() {
                 else -> "off"
             })
 
-        val (netValue, netReady) = when (wifi.upstream) {
-            "cellular" -> t("4G Mobile Data", "মোবাইল ডাটা") to true
-            "wifi" -> t("Wi-Fi Internet", "ওয়াই-ফাই ইন্টারনেট") to true
-            else -> t("No internet detected — turn on mobile data",
-                "ইন্টারনেট পাওয়া যাচ্ছে না — মোবাইল ডাটা চালু করুন") to false
+        val (netValue, netReady) = when {
+            wifi.wifiHasInternet || wifi.upstream == "wifi" -> t("Ready via Wi-Fi", "ওয়াই-ফাই দিয়ে প্রস্তুত") to true
+            wifi.upstream == "cellular" -> t("Ready via Mobile Data", "মোবাইল ডাটা দিয়ে প্রস্তুত") to true
+            else -> t("Support server unreachable — turn on Wi-Fi or mobile data",
+                "সাপোর্ট সার্ভারে সংযোগ নেই — ওয়াই-ফাই বা মোবাইল ডাটা চালু করুন") to false
         }
-        diagRow(R.drawable.ic_signal, t("Internet connection", "ইন্টারনেট সংযোগ"), netValue,
+        diagRow(R.drawable.ic_signal, t("Support Server", "সাপোর্ট সার্ভার"), netValue,
             if (netReady) t("Ready", "প্রস্তুত") else t("Action needed", "ব্যবস্থা নিন"),
             if (netReady) "ready" else "warn")
         return cardView
@@ -636,7 +648,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(iconBadge(R.drawable.ic_phone, primaryBlue, Color.parseColor("#E8F0FE")))
+        row.addView(iconBadge(R.drawable.ic_phone, primaryBlue, Color.parseColor("#F5F5F4")))
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) }
