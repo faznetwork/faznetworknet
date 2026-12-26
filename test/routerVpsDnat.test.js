@@ -62,13 +62,74 @@ test('resolveRedirectTarget upgrades 307 http:8888 to https:8443 on same target 
   assert.deepEqual(kept, { protocol: 'http', targetPort: 80 });
 });
 
-test('createOrReuseForward reuses unexpired rule, extends TTL, and prunes expired rules', async () => {
+test('buildProxyUpstreamHeaders, rewriteProxyLocation, and rewriteProxySetCookie rewrite Host/Origin/Referer/Location/Cookies', () => {
+  const entry = {
+    publicPort: 26335,
+    targetIp: '10.50.0.2',
+    targetPort: 8443,
+    upstreamProtocol: 'https'
+  };
+
+  // Same-origin proxy Referer + Origin -> rewritten to https://10.50.0.2:8443
+  const subHeaders = dnatService.buildProxyUpstreamHeaders({
+    url: '/js/libs/jquery.min.js?t=4410bc3b',
+    headers: {
+      origin: 'https://vpn.faznetwork.com:26335',
+      referer: 'https://vpn.faznetwork.com:26335/',
+      cookie: 'sysauth=abc',
+      'cf-connecting-ip': '1.2.3.4',
+      'sec-fetch-dest': 'script'
+    }
+  }, entry, 'vpn.faznetwork.com');
+  assert.equal(subHeaders.host, '10.50.0.2:8443');
+  assert.equal(subHeaders.connection, 'close');
+  assert.equal(subHeaders.origin, 'https://10.50.0.2:8443');
+  assert.equal(subHeaders.referer, 'https://10.50.0.2:8443/');
+  assert.equal(subHeaders.cookie, 'sysauth=abc');
+  assert.equal(subHeaders['cf-connecting-ip'], undefined);
+  assert.equal(subHeaders['sec-fetch-dest'], undefined);
+
+  // Foreign Referer on GET / -> stripped completely
+  const rootForeign = dnatService.buildProxyUpstreamHeaders({
+    url: '/',
+    headers: { referer: 'https://faznetwork.com/admin' }
+  }, entry, 'vpn.faznetwork.com');
+  assert.equal(rootForeign.referer, undefined);
+
+  // Foreign Referer on sub-resource -> replaced with upstreamOrigin/
+  const subForeign = dnatService.buildProxyUpstreamHeaders({
+    url: '/js/libs/jquery.min.js',
+    headers: { referer: 'https://faznetwork.com/admin' }
+  }, entry, 'vpn.faznetwork.com');
+  assert.equal(subForeign.referer, 'https://10.50.0.2:8443/');
+
+  // Location & Set-Cookie rewriting
+  assert.equal(
+    dnatService.rewriteProxyLocation('https://10.50.0.2:8443/webpages/login.html', entry, 'vpn.faznetwork.com'),
+    'https://vpn.faznetwork.com:26335/webpages/login.html'
+  );
+  assert.equal(
+    dnatService.rewriteProxyLocation('/cgi-bin/luci/', entry, 'vpn.faznetwork.com'),
+    '/cgi-bin/luci/'
+  );
+  assert.deepEqual(
+    dnatService.rewriteProxySetCookie(['sysauth=xyz; Path=/; Domain=10.50.0.2; HttpOnly']),
+    ['sysauth=xyz; Path=/; HttpOnly']
+  );
+});
+
+test('createOrReuseForward binds listener, syncs ephemeral_input, reuses TTL, and closes on expiry', async () => {
   dnatService.clearForwards();
   const syncedPayloads = [];
+  let closedCount = 0;
   const helperRunner = async (payload) => {
     syncedPayloads.push(payload);
-    return { ok: true, count: payload.rules.length };
+    return { ok: true, count: payload.ports.length };
   };
+  const serverFactory = () => ({
+    close() { closedCount++; },
+    closeAllConnections() {}
+  });
   const transport = {
     request(_opts, cb) {
       const req = new EventEmitter();
@@ -87,21 +148,18 @@ test('createOrReuseForward reuses unexpired rule, extends TTL, and prunes expire
   const t0 = 1_700_000_000_000;
   const first = await dnatService.createOrReuseForward(
     { tenantId: 1, customerId: 42, targetIp: '10.50.0.2', targetPort: 8888 },
-    { helperRunner, transport, now: t0 }
+    { helperRunner, serverFactory, transport, now: t0 }
   );
   assert.equal(first.protocol, 'https');
+  assert.equal(first.upstreamProtocol, 'https');
   assert.equal(first.targetPort, 8443);
   assert.ok(first.publicPort >= 26000 && first.publicPort <= 26999);
-  assert.equal(first.dnatUrl, `https://72.62.245.143:${first.publicPort}/`);
-  assert.equal(syncedPayloads.length, 1);
-  assert.deepEqual(syncedPayloads[0], {
-    op: 'sync',
-    rules: [{ publicPort: first.publicPort, targetIp: '10.50.0.2', targetPort: 8443 }]
-  });
+  assert.equal(first.dnatUrl, `https://vpn.faznetwork.com:${first.publicPort}/`);
+  assert.deepEqual(syncedPayloads[0], { op: 'sync_input', ports: [first.publicPort] });
 
   const reused = await dnatService.createOrReuseForward(
     { tenantId: 1, customerId: 42, targetIp: '10.50.0.2', targetPort: 8888 },
-    { helperRunner, transport, now: t0 + 60_000 }
+    { helperRunner, serverFactory, transport, now: t0 + 60_000 }
   );
   assert.equal(reused.publicPort, first.publicPort);
   assert.ok(reused.expiresAt > first.expiresAt);
@@ -109,6 +167,6 @@ test('createOrReuseForward reuses unexpired rule, extends TTL, and prunes expire
 
   const removed = await dnatService.pruneExpired({ helperRunner, now: reused.expiresAt + 1 });
   assert.equal(removed, 1);
-  assert.equal(syncedPayloads.length, 2);
-  assert.deepEqual(syncedPayloads[1], { op: 'sync', rules: [] });
+  assert.equal(closedCount, 1);
+  assert.deepEqual(syncedPayloads[1], { op: 'sync_input', ports: [] });
 });
