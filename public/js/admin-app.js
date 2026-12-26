@@ -1916,6 +1916,22 @@
             if(button&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(button,run,{busyLabel:path==='reboot'?'Rebooting…':'Saving…'});
             return run();
         }
+        function openRouterUrlNoReferrer(url,preOpenedWin){
+            const safeUrl=String(url||'');
+            if(!/^(?:https?:\/\/|\/)/i.test(safeUrl))return;
+            if(preOpenedWin&&!preOpenedWin.closed){
+                try{
+                    const doc=preOpenedWin.document;
+                    doc.open();
+                    doc.write('<!doctype html><html><head><meta name="referrer" content="no-referrer"></head><body><script>location.replace('+JSON.stringify(safeUrl)+');</script></body></html>');
+                    doc.close();
+                    return;
+                }catch(_){}
+                preOpenedWin.location.href=safeUrl;
+                return;
+            }
+            window.open(safeUrl,'_blank','noopener,noreferrer');
+        }
         // Access ONU / Temp Link reuse the Customer 360 router-remote
         // endpoints (live PPPoE IP + auto port detection + MikroTik dstnat
         // temp forward). No bound customer = honest disabled state above.
@@ -1939,8 +1955,8 @@
                     throw new Error(d.proxyError||'Secure router proxy is unavailable for this router.');
                 }
                 if(url){
-                    if(win)win.location.href=url;else window.open(url,'_blank','noopener');
-                    status('<div class="alert alert-success py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_action_done','Done.'))+' <a href="'+escapeHtml(url)+'" target="_blank" rel="noopener" class="text-break">'+escapeHtml(url)+'</a></div>');
+                    openRouterUrlNoReferrer(url,win);
+                    status('<div class="alert alert-success py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_action_done','Done.'))+' <a href="'+escapeHtml(url)+'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="text-break">'+escapeHtml(url)+'</a></div>');
                 }else{
                     if(win)win.close();
                     status('<div class="alert alert-warning py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml((d.message||mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.')).replace(/customer router/gi,'ONU / router'))+'</div>');

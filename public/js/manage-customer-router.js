@@ -39,6 +39,22 @@
     return [c.phone, c.package, c.mac, c.liveIp,
       c.port ? (c.protocol || "http") + ":" + c.port : null].filter(Boolean).join(" · ");
   }
+  function openRouterUrlNoReferrer(url, preOpenedWin) {
+    var safeUrl = String(url || "");
+    if (!/^(?:https?:\/\/|\/)/i.test(safeUrl)) return;
+    if (preOpenedWin && !preOpenedWin.closed) {
+      try {
+        var doc = preOpenedWin.document;
+        doc.open();
+        doc.write('<!doctype html><html><head><meta name="referrer" content="no-referrer"></head><body><script>location.replace(' + JSON.stringify(safeUrl) + ');</script></body></html>');
+        doc.close();
+        return;
+      } catch (_) {}
+      preOpenedWin.location.href = safeUrl;
+      return;
+    }
+    window.open(safeUrl, "_blank", "noopener,noreferrer");
+  }
   async function openRemote(c, btn) {
     var run = async function () {
       var win = window.open("about:blank", "_blank"); if (win) win.opener = null;
@@ -47,7 +63,7 @@
           { method: "POST", body: "{}" });
         var openUrl = target.dnatUrl || target.proxyUrl;
         if (openUrl && win) {
-          win.location.href = openUrl;
+          openRouterUrlNoReferrer(openUrl, win);
           var notice = document.getElementById("mcrDirect");
           notice.replaceChildren();
           notice.append((target.dnatUrl ? "Opening direct encrypted/tunneled forward " : "Opening secure HTTPS proxy for ") +
@@ -57,13 +73,14 @@
             var lan = document.createElement("a");
             lan.href = target.directUrl;
             lan.target = "_blank";
-            lan.rel = "noopener";
+            lan.rel = "noopener noreferrer";
+            lan.referrerPolicy = "no-referrer";
             lan.className = "small ms-1";
             lan.textContent = "LAN direct (" + target.directUrl + ")";
             notice.appendChild(lan);
           }
         } else if (openUrl) {
-          alert("Router detected. Allow pop-ups to open " + openUrl);
+          openRouterUrlNoReferrer(openUrl, null);
         } else {
           if (win) win.close();
           document.getElementById("mcrDirect").textContent =

@@ -462,6 +462,23 @@
     }
   }
 
+  function openRouterUrlNoReferrer(url, preOpenedWin) {
+    var safeUrl = String(url || "");
+    if (!/^(?:https?:\/\/|\/)/i.test(safeUrl)) return;
+    if (preOpenedWin && !preOpenedWin.closed) {
+      try {
+        var doc = preOpenedWin.document;
+        doc.open();
+        doc.write('<!doctype html><html><head><meta name="referrer" content="no-referrer"></head><body><script>location.replace(' + JSON.stringify(safeUrl) + ');</script></body></html>');
+        doc.close();
+        return;
+      } catch (_) {}
+      preOpenedWin.location.href = safeUrl;
+      return;
+    }
+    window.open(safeUrl, "_blank", "noopener,noreferrer");
+  }
+
   accessBtn.addEventListener("click", async function () {
     if (accessBtn.disabled) return;
     // Open the tab synchronously (popup blockers), then resolve live IP +
@@ -474,8 +491,7 @@
       var target = await api(base + "/access", { method: "POST", body: "{}" });
       var openUrl = target.dnatUrl || target.proxyUrl;
       if (openUrl) {
-        if (win) win.location.href = openUrl;
-        else window.open(openUrl, "_blank", "noopener");
+        openRouterUrlNoReferrer(openUrl, win);
       } else {
         if (win) win.close();
         var proxyMsg = target.proxyError || "Secure router proxy is unavailable for this router.";
