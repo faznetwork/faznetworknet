@@ -1174,5 +1174,10 @@
   "sc_billing_auto_note": "Send Money with your Reference ID — your line auto-renews in 1–2 minutes (no TrxID needed).",
   "sc_billing_trx_toggle": "Didn't auto-renew after 5 min? Verify with TrxID",
   "sc_billing_monthly_bill": "Monthly Bill",
-  "sc_billing_pay_renew_card": "Pay & Renew Bill"
+  "sc_billing_pay_renew_card": "Pay & Renew Bill",
+  "sc_usage_7days": "7 Days",
+  "sc_usage_monthly_tab": "Monthly",
+  "sc_days_short": "days",
+  "sc_no_usage_days": "No recent daily usage.",
+  "sc_no_usage_months": "No monthly history yet."
 }

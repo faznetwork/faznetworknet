@@ -103,6 +103,23 @@
   .sc-seg-wrap{display:flex;gap:.25rem;padding:.25rem;border-radius:.85rem;background:var(--sc-muted-bg);border:1px solid var(--sc-border)}
   .sc-seg-btn{flex:1 1 0%;padding:.5rem .75rem;border-radius:.65rem;font-size:.75rem;font-weight:700;text-align:center;color:var(--sc-muted);transition:all .15s}
   .sc-seg-btn.is-active{background:var(--sc-brand);color:#ffffff}
+  html[data-theme="dark"] .sc-seg-btn.is-active{background:#e8c87e;color:#121d17}
+  .sc-usage-split{height:6px;border-radius:9999px;overflow:hidden;display:flex;background:var(--sc-muted-bg)}
+  .sc-usage-split-dl,.sc-usage-dot-dl{background:#18181b}
+  .sc-usage-split-ul,.sc-usage-dot-ul{background:#d97706}
+  html[data-theme="dark"] .sc-usage-split-dl,html[data-theme="dark"] .sc-usage-dot-dl{background:#52c496}
+  html[data-theme="dark"] .sc-usage-split-ul,html[data-theme="dark"] .sc-usage-dot-ul{background:#e8c87e}
+  .sc-usage-bars{display:flex;align-items:flex-end;gap:6px;height:100px;padding-top:8px}
+  .sc-usage-bar-col{flex:1 1 0%;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px;padding:2px;border-radius:.5rem}
+  .sc-usage-bar-track{width:100%;flex:1 1 0%;display:flex;align-items:flex-end;justify-content:center}
+  .sc-usage-bar-fill{width:100%;max-width:26px;min-height:4px;border-radius:6px 6px 3px 3px;background:var(--sc-border-strong);transition:height .2s,background .15s}
+  .sc-usage-bar-col.is-active .sc-usage-bar-fill{background:#18181b}
+  html[data-theme="dark"] .sc-usage-bar-col.is-active .sc-usage-bar-fill{background:#e8c87e}
+  .sc-usage-bar-lbl{font-size:10px;font-weight:700;color:var(--sc-subtle);font-variant-numeric:tabular-nums;line-height:1}
+  .sc-usage-bar-col.is-active .sc-usage-bar-lbl{color:var(--sc-text)}
+  .sc-usage-mbar-track{height:5px;border-radius:9999px;background:var(--sc-muted-bg);overflow:hidden;margin-top:4px}
+  .sc-usage-mbar-fill{height:100%;border-radius:9999px;background:#18181b}
+  html[data-theme="dark"] .sc-usage-mbar-fill{background:#e8c87e}
   .sc-border{border-color:var(--sc-border)}
   .sc-input{
    background:var(--sc-surface);
@@ -771,23 +788,72 @@
    finally{if(b){b.disabled=false;b.textContent=idleText;}}
   }
 
-  // Full Data Usage Report (reads d.summary, d.cycle, d.monthly, d.daily)
+  // Smart Compact Data Usage Card (reads d.summary, d.cycle, d.monthly, d.daily)
   async function loadUsage(){
-   const body=$("usageBody");if(!body)return;
+   const body=$("usageBody"),pillEl=$("usageTotalPill");if(!body)return;
    try{
     const r=await fetch("/api/customer/usage",{headers:{Accept:"application/json"},credentials:"same-origin"});
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.success)throw new Error(d.message||tr("sc_usage_unavailable","Usage is temporarily unavailable."));
-    const cycle=d.cycle||{},summary=d.summary||{},monthly=Array.isArray(d.monthly)?d.monthly:[],daily=Array.isArray(d.daily)?d.daily:[];
-    const row=(label,dl,ul,total)=>'<div class="sc-kv-row"><span class="text-xs font-bold sc-text">'+esc(label)+'</span><span class="num-tabular text-xs font-semibold sc-muted">'+esc(bytes(total))+' <span class="sc-subtle">('+esc(bytes(dl))+' '+esc(tr("sc_down_short","down"))+' / '+esc(bytes(ul))+' '+esc(tr("sc_up_short","up"))+')</span></span></div>';
-    body.innerHTML='<div class="grid grid-cols-2 py-2 border-t sc-border">'
-     +'<div class="text-center pr-2"><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_download","Download"))+'</p><p class="num-tabular mt-1 text-lg font-extrabold sc-brand-text">'+esc(bytes(summary.downloadBytes||0))+'</p></div>'
-     +'<div class="text-center pl-2 sc-split-v"><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_upload","Upload"))+'</p><p class="num-tabular mt-1 text-lg font-extrabold sc-text">'+esc(bytes(summary.uploadBytes||0))+'</p></div>'
+    const cycle=d.cycle||{},summary=d.summary||{},monthly=Array.isArray(d.monthly)?d.monthly.slice(0,6):[],daily=Array.isArray(d.daily)?d.daily:[];
+    const dlBytes=Math.max(0,Number(summary.downloadBytes||0)),ulBytes=Math.max(0,Number(summary.uploadBytes||0));
+    const totalBytes=Math.max(0,Number(summary.totalBytes||(dlBytes+ulBytes)));
+    if(pillEl)pillEl.textContent=bytes(totalBytes);
+    const dlPct=totalBytes>0?Math.max(4,Math.min(96,Math.round((dlBytes/totalBytes)*100))):0;
+    const ulPct=totalBytes>0?(100-dlPct):0;
+    const days=[...daily.slice(0,7)].sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
+    const maxDay=days.reduce((m,x)=>Math.max(m,Number(x.totalBytes||0)),0)||1;
+    const maxMonth=monthly.reduce((m,x)=>Math.max(m,Number(x.totalBytes||0)),0)||1;
+    const dayReadout=x=>x?(esc(date(x.date))+' · <strong class="num-tabular sc-text">'+esc(bytes(x.totalBytes||0))+'</strong> <span class="sc-subtle">('+esc(bytes(x.downloadBytes||0))+' '+esc(tr("sc_down_short","down"))+' / '+esc(bytes(x.uploadBytes||0))+' '+esc(tr("sc_up_short","up"))+')</span>'):'—';
+    const activeIdx=days.length?days.length-1:-1;
+    const barsHtml=days.length
+     ?'<p id="usageDayReadout" class="text-[11px] font-semibold sc-muted truncate">'+dayReadout(days[activeIdx])+'</p>'
+      +'<div class="sc-usage-bars" role="group" aria-label="'+esc(tr("sc_usage_7days","7 Days"))+'">'
+      +days.map((x,idx)=>{
+       const hPct=Math.max(8,Math.round((Number(x.totalBytes||0)/maxDay)*100));
+       const dd=String(x.date||"").slice(8,10)||String(idx+1);
+       return '<button type="button" class="sc-usage-bar-col'+(idx===activeIdx?' is-active':'')+'" data-usage-day="'+idx+'" aria-pressed="'+(idx===activeIdx?'true':'false')+'">'
+        +'<span class="sc-usage-bar-track"><span class="sc-usage-bar-fill" style="height:'+hPct+'%"></span></span>'
+        +'<span class="sc-usage-bar-lbl">'+esc(dd)+'</span></button>';
+      }).join("")+'</div>'
+     :'<p class="py-3 text-xs sc-muted">'+esc(tr("sc_no_usage_days","No recent daily usage."))+'</p>';
+    const monthlyHtml=monthly.length
+     ?'<div class="space-y-2.5">'+monthly.map(m=>{
+       const wPct=Math.max(4,Math.round((Number(m.totalBytes||0)/maxMonth)*100));
+       return '<div><div class="flex items-center justify-between gap-2 text-xs"><span class="font-bold sc-text">'+esc(m.month)+'</span><span class="num-tabular font-bold sc-text">'+esc(bytes(m.totalBytes||0))+' <span class="font-medium sc-subtle">('+esc(bytes(m.downloadBytes||0))+' / '+esc(bytes(m.uploadBytes||0))+')</span></span></div>'
+        +'<div class="sc-usage-mbar-track"><div class="sc-usage-mbar-fill" style="width:'+wPct+'%"></div></div></div>';
+      }).join("")+'</div>'
+     :'<p class="py-3 text-xs sc-muted">'+esc(tr("sc_no_usage_months","No monthly history yet."))+'</p>';
+    body.innerHTML='<div class="grid grid-cols-2 gap-3 pt-2 border-t sc-border">'
+     +'<div><p class="flex items-center text-[11px] font-bold uppercase tracking-wider sc-subtle"><span class="sc-usage-dot-dl inline-block h-2 w-2 rounded-full mr-1.5"></span>'+esc(tr("sc_download","Download"))+'</p><p class="num-tabular whitespace-nowrap mt-0.5 text-base font-extrabold sc-text">'+esc(bytes(dlBytes))+'</p></div>'
+     +'<div class="text-right"><p class="inline-flex items-center text-[11px] font-bold uppercase tracking-wider sc-subtle"><span class="sc-usage-dot-ul inline-block h-2 w-2 rounded-full mr-1.5"></span>'+esc(tr("sc_upload","Upload"))+'</p><p class="num-tabular whitespace-nowrap mt-0.5 text-base font-extrabold sc-text">'+esc(bytes(ulBytes))+'</p></div>'
      +'</div>'
-     +'<p class="mt-2 border-t sc-border pt-2.5 text-xs font-semibold sc-muted">'+esc(tr("sc_total","Total"))+': <strong class="num-tabular sc-text">'+esc(bytes(summary.totalBytes||0))+'</strong> · '+esc(tr("sc_usage_cycle","Current cycle"))+': '+esc(cycle.startDate?date(cycle.startDate):"—")+' – '+esc(cycle.endDate?date(cycle.endDate):"—")+' ('+Number(summary.recordedDays||0)+' '+esc(tr("sc_usage_days_recorded","days recorded"))+')</p>'
-     +(monthly.length?'<div class="mt-3"><p class="text-[10px] font-bold uppercase tracking-wider sc-subtle mb-1">'+esc(tr("sc_usage_monthly","Monthly history"))+'</p>'+monthly.map(m=>row(m.month,m.downloadBytes,m.uploadBytes,m.totalBytes)).join("")+'</div>':'')
-     +(daily.length?'<div class="mt-3"><p class="text-[10px] font-bold uppercase tracking-wider sc-subtle mb-1">'+esc(tr("sc_usage_daily","Recent daily usage"))+'</p>'+daily.slice(0,7).map(x=>row(date(x.date),x.downloadBytes,x.uploadBytes,x.totalBytes)).join("")+'</div>':'');
+     +'<div class="sc-usage-split mt-2"><div class="sc-usage-split-dl" style="width:'+dlPct+'%"></div><div class="sc-usage-split-ul" style="width:'+ulPct+'%"></div></div>'
+     +'<p class="mt-2 text-[11px] font-semibold sc-subtle">'+esc(cycle.startDate?date(cycle.startDate):"—")+' – '+esc(cycle.endDate?date(cycle.endDate):"—")+' · '+Number(summary.recordedDays||0)+' '+esc(tr("sc_days_short","days"))+'</p>'
+     +'<div class="sc-seg-wrap mt-3" role="tablist">'
+     +'<button type="button" id="usageSeg7d" class="sc-seg-btn is-active" data-usage-tab="7d">'+esc(tr("sc_usage_7days","7 Days"))+'</button>'
+     +'<button type="button" id="usageSegMonthly" class="sc-seg-btn" data-usage-tab="monthly">'+esc(tr("sc_usage_monthly_tab","Monthly"))+'</button>'
+     +'</div>'
+     +'<div id="usagePanel7d" class="mt-3">'+barsHtml+'</div>'
+     +'<div id="usagePanelMonthly" class="mt-3 hidden">'+monthlyHtml+'</div>';
+    body.querySelectorAll("[data-usage-tab]").forEach(btn=>btn.addEventListener("click",()=>{
+     const tab=btn.dataset.usageTab;
+     body.querySelectorAll("[data-usage-tab]").forEach(b=>b.classList.toggle("is-active",b.dataset.usageTab===tab));
+     $("usagePanel7d")?.classList.toggle("hidden",tab!=="7d");
+     $("usagePanelMonthly")?.classList.toggle("hidden",tab!=="monthly");
+    }));
+    body.querySelectorAll("[data-usage-day]").forEach(col=>col.addEventListener("click",()=>{
+     const i=Number(col.dataset.usageDay);
+     body.querySelectorAll("[data-usage-day]").forEach(c=>{
+      const on=Number(c.dataset.usageDay)===i;
+      c.classList.toggle("is-active",on);
+      c.setAttribute("aria-pressed",String(on));
+     });
+     const ro=$("usageDayReadout");
+     if(ro&&days[i])ro.innerHTML=dayReadout(days[i]);
+    }));
    }catch(_){
+    if(pillEl)pillEl.textContent="—";
     body.innerHTML='<p class="text-xs font-semibold" style="color:var(--sc-danger)">'+esc(tr("sc_usage_unavailable","Usage is temporarily unavailable."))+'</p>';
    }
   }
@@ -885,7 +951,7 @@
     let html=heroHtml;
     if(isHotspot){
      html+='<section class="sc-card p-5"><h2 class="text-sm font-extrabold sc-text mb-2">'+esc(tr("sc_account_details","Account Details"))+'</h2>'+kvRow(tr("sc_package","Package"),c.planName||c.profile||"—")+kvRow(tr("sc_expires_on","Expires On"),c.limitUptime||"—")+'</section>';
-     html+='<section class="sc-card p-5"><h2 class="text-sm font-extrabold sc-text mb-2">'+esc(tr("sc_usage_title","Data Usage"))+'</h2><div id="usageBody"></div></section>';
+     html+='<section class="sc-card p-5"><div class="flex items-center justify-between gap-2 mb-2.5"><h2 class="text-sm font-extrabold sc-text">'+esc(tr("sc_usage_title","Data Usage"))+'</h2><span id="usageTotalPill" class="num-tabular rounded-full px-2.5 py-0.5 text-[11px] font-extrabold sc-muted-box sc-text">—</span></div><div id="usageBody"></div></section>';
      html+='<section class="sc-card p-5"><h2 class="text-sm font-extrabold sc-text mb-2">'+esc(tr("sc_billing_payment_history","Payment History"))+'</h2><div class="space-y-2">'+(selfCarePayments.length?selfCarePayments.map((p,idx)=>'<div class="sc-kv-row"><div><p class="num-tabular text-sm font-bold sc-text">'+money(p.amount)+'</p><p class="text-xs sc-muted">'+esc(date(p.created_at))+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-payment-receipt="'+idx+'">'+esc(tr("sc_view_receipt","Receipt"))+'</button></div>').join(""):'<p class="text-sm sc-muted">'+esc(tr("sc_no_payments","No payments yet."))+'</p>')+'</div></section>';
     }else{
      const qaBtn=(id,ico,color,bg,labelKey,fallback)=>'<button id="'+id+'" type="button" class="sc-qa-btn"><span class="sc-qa-icon" style="background:'+bg+';color:'+color+'">'+icon(ico,"h-5 w-5")+'</span><span data-qa-label class="text-center text-[11px] font-bold leading-5 sc-text">'+esc(tr(labelKey,fallback))+'</span></button>';
@@ -938,7 +1004,7 @@
       +'</section>';
 
      // 5: Data Usage Card
-     html+='<section class="sc-card p-4"><h2 class="text-sm font-extrabold sc-text mb-2">'+esc(tr("sc_usage_title","Data Usage"))+'</h2><div id="usageBody"><p class="text-xs sc-muted">'+esc(tr("sc_loading_usage","Loading usage..."))+'</p></div></section>';
+     html+='<section class="sc-card p-4"><div class="flex items-center justify-between gap-2 mb-2.5"><h2 class="text-sm font-extrabold sc-text">'+esc(tr("sc_usage_title","Data Usage"))+'</h2><span id="usageTotalPill" class="num-tabular rounded-full px-2.5 py-0.5 text-[11px] font-extrabold sc-muted-box sc-text">—</span></div><div id="usageBody"><p class="text-xs sc-muted">'+esc(tr("sc_loading_usage","Loading usage..."))+'</p></div></section>';
 
      // 6: MAC Reset Card
      html+='<section class="sc-card p-4"><h2 class="text-sm font-extrabold sc-text">'+esc(tr("sc_mac_reset_title","Router / MAC Reset"))+'</h2><p class="mt-1 text-xs sc-muted">'+esc(tr("sc_mac_reset_sub","Changed your router? Verify with WhatsApp OTP to request a MAC reset."))+'</p>'
