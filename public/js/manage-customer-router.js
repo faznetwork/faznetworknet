@@ -45,13 +45,12 @@
       try {
         var target = await api("/api/customers/" + encodeURIComponent(c.id) + "/router-remote/access",
           { method: "POST", body: "{}" });
-        var openUrl = target.proxyUrl || target.directUrl;
-        if (openUrl && win) {
-          win.location.href = openUrl;
+        if (target.proxyUrl && win) {
+          win.location.href = target.proxyUrl;
           var notice = document.getElementById("mcrDirect");
           notice.replaceChildren();
           notice.append("Opening secure HTTPS proxy for " + (target.liveIp || "router") + ":" + (target.port || "") + ".");
-          if (target.proxyUrl && target.directUrl) {
+          if (target.directUrl) {
             notice.append(" ");
             var lan = document.createElement("a");
             lan.href = target.directUrl;
@@ -61,8 +60,13 @@
             lan.textContent = "LAN direct (" + target.directUrl + ")";
             notice.appendChild(lan);
           }
-        } else if (openUrl) alert("Router detected. Allow pop-ups to open " + openUrl);
-        else if (win) win.close();
+        } else if (target.proxyUrl) {
+          alert("Router detected. Allow pop-ups to open " + target.proxyUrl);
+        } else {
+          if (win) win.close();
+          document.getElementById("mcrDirect").textContent =
+            target.proxyError || "Secure router proxy is unavailable for this router.";
+        }
       } catch (e) {
         if (win) win.close();
         document.getElementById("mcrDirect").textContent = e.message;

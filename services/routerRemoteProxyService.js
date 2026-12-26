@@ -9,7 +9,7 @@ const MAX_PROXY_SESSIONS = 2048;
 const PROXY_TIMEOUT_MS = 10000;
 const PROXY_TOTAL_DEADLINE_MS = 15000;
 const MAX_RESPONSE_BYTES = 15 * 1024 * 1024;
-const ALLOWED_PORTS = new Set([80, 443, 8080, 8888, 8081, 8000, 8443, 88]);
+const ALLOWED_PORTS = new Set([80, 443, 88, 8000, 8080, 8081, 8082, 8088, 8443, 8880, 8888, 9000]);
 const ALLOWED_UPSTREAM_HEADERS = new Set([
   "accept",
   "accept-language",
@@ -152,11 +152,55 @@ function rewriteSetCookieHeader(cookieHeader, token) {
   });
 }
 
-function rewriteHtmlBody(html, token) {
+function escapeRegExp(str) {
+  return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildTargetOriginRegex(target) {
+  if (!target || !target.targetIp) return null;
+  const ip = escapeRegExp(target.targetIp);
+  const port = Number(target.targetPort);
+  const portPart = port && port !== 80 && port !== 443
+    ? `:${port}`
+    : (port ? `(?::${port})?` : "");
+  return new RegExp(`https?:\\/\\/${ip}${portPart}(\\/[^\\s"'<>]*)?`, "gi");
+}
+
+function rewriteHtmlBody(html, token, target = null) {
   const prefix = `/admin/router-proxy/${token}/`;
   let out = String(html || "").replace(
     /(\b(?:href|src|action)\s*=\s*)(["'])\/(?!\/)/gi,
     `$1$2${prefix}`
+  );
+  const originRe = buildTargetOriginRegex(target);
+  if (originRe) {
+    // Rewrite absolute http(s)://<targetIp>[:port]/... in href, src, action.
+    out = out.replace(
+      new RegExp(`(\\b(?:href|src|action)\\s*=\\s*)(["'])${originRe.source}\\2`, "gi"),
+      (_m, attr, quote, pathPart = "") => `${attr}${quote}${prefix}${String(pathPart || "").replace(/^\/+/, "")}${quote}`
+    );
+    // Rewrite inline JS redirects pointing to http(s)://<targetIp>[:port]/...
+    out = out.replace(
+      new RegExp(`(\\b(?:(?:window|top|self)\\.)?location(?:\\.href)?\\s*=\\s*|\\blocation\\.(?:replace|assign)\\s*\\(\\s*)(["'])${originRe.source}\\2`, "gi"),
+      (_m, lhs, quote, pathPart = "") => `${lhs}${quote}${prefix}${String(pathPart || "").replace(/^\/+/, "")}${quote}`
+    );
+  }
+  // Rewrite <meta http-equiv="refresh" content="0; url=..."> pointing to /... or target origin.
+  out = out.replace(
+    /(<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*content\s*=\s*)(["'])([^"']*)\2/gi,
+    (full, before, quote, content) => {
+      let updatedContent = content.replace(
+        /(\burl\s*=\s*)(["']?)\/(?!\/)([^\s"';>]*)\2/gi,
+        (_m, u, q, p) => `${u}${q}${prefix}${p}${q}`
+      );
+      if (originRe) {
+        updatedContent = updatedContent.replace(
+          new RegExp(`(\\burl\\s*=\\s*)(["']?)${originRe.source}\\2`, "gi"),
+          (_m, u, q, pathPart = "") => `${u}${q}${prefix}${String(pathPart || "").replace(/^\/+/, "")}${q}`
+        );
+      }
+      return `${before}${quote}${updatedContent}${quote}`;
+    }
   );
   if (!/<base\b/i.test(out)) {
     if (/<head(\s[^>]*)?>/i.test(out)) {
@@ -267,7 +311,7 @@ function proxyHttpRequest(req, res, session, forwardPath = "/", { transport, tim
         const isHtml = ctype.includes("text/html");
         let outBody = rawBuf;
         if (isHtml) {
-          outBody = Buffer.from(rewriteHtmlBody(rawBuf.toString("utf8"), session.token), "utf8");
+          outBody = Buffer.from(rewriteHtmlBody(rawBuf.toString("utf8"), session.token, target), "utf8");
         }
         res.status(upstreamRes.statusCode || 200);
         for (const [k, v] of Object.entries(resHeaders)) {

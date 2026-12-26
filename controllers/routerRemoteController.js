@@ -63,6 +63,7 @@ exports.accessRouter = async (req, res) => {
       });
     }
     let proxyUrl = null;
+    let proxyError = null;
     try {
       const proxySession = proxyService.createProxySession({
         tenantId: tenantIdOf(req),
@@ -73,8 +74,10 @@ exports.accessRouter = async (req, res) => {
         createdBy: req.session?.adminUser || req.session?.userId || null
       });
       proxyUrl = `/admin/router-proxy/${proxySession.token}/`;
-    } catch (_) {
+    } catch (err) {
       proxyUrl = null;
+      proxyError = err?.message || "Proxy session unavailable";
+      console.error("[RouterProxy] createProxySession failed:", proxyError);
     }
     return res.json({
       success: true,
@@ -83,6 +86,7 @@ exports.accessRouter = async (req, res) => {
       liveIpSource: target.liveIpSource,
       directUrl: target.directUrl,
       proxyUrl,
+      proxyError,
       port: target.port,
       protocol: target.protocol,
       portSource: target.portSource,
@@ -168,11 +172,14 @@ exports.updateRouterPublicSettings = async (req, res) => {
 };
 
 exports.handleProxyRequest = async (req, res) => {
+  const startedAt = Date.now();
+  const token = String(req.params.token || "").trim();
+  const tokShort = token.slice(0, 6);
   try {
-    const token = String(req.params.token || "").trim();
     const tenantId = tenantIdOf(req);
     const session = proxyService.getProxySession(token, tenantId);
     if (!session) {
+      console.warn("[RouterProxy]", req.method, tokShort, "-> 404 session_not_found");
       return res.status(404).send("Router proxy session expired or not found.");
     }
     const prefix = `/admin/router-proxy/${token}`;
@@ -184,8 +191,11 @@ exports.handleProxyRequest = async (req, res) => {
       forwardPath = "/" + String(req.params[0]);
     }
     if (!forwardPath.startsWith("/")) forwardPath = "/" + forwardPath;
-    return await proxyService.proxyHttpRequest(req, res, session, forwardPath);
+    await proxyService.proxyHttpRequest(req, res, session, forwardPath);
+    console.info("[RouterProxy]", req.method, tokShort, `${session.targetIp}:${session.targetPort}`, forwardPath, "->", res.statusCode || 200, `${Date.now() - startedAt}ms`);
+    return undefined;
   } catch (error) {
+    console.warn("[RouterProxy]", req.method, tokShort, "-> error:", error?.message || error, `${Date.now() - startedAt}ms`);
     return sendError(res, error);
   }
 };

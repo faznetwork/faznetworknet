@@ -212,3 +212,38 @@ test('proxyHttpRequest enforces total deadline and responds 504 when upstream ha
   assert.equal(res.statusCode, 504);
   assert.match(String(sentBody), /timed out/i);
 });
+
+test('rewriteHtmlBody rewrites absolute target URLs, meta refresh, and inline JS redirects', () => {
+  const token = 'e'.repeat(48);
+  const target = { targetIp: '10.20.0.188', targetPort: 80, protocol: 'http' };
+  const html = [
+    '<html><head>',
+    '<meta http-equiv="refresh" content="0; url=http://10.20.0.188/cgi-bin/luci/">',
+    '<meta http-equiv="refresh" content="1; url=/status.html">',
+    '</head><body>',
+    '<a href="http://10.20.0.188/home.asp">Home</a>',
+    '<form action="http://10.20.0.188:80/login"></form>',
+    '<script>window.location.href = "http://10.20.0.188/index.html";</script>',
+    '</body></html>'
+  ].join('');
+  const out = proxyService.rewriteHtmlBody(html, token, target);
+  assert.ok(!out.includes('http://10.20.0.188'), 'raw target origin must not remain in rewritten HTML');
+  assert.ok(out.includes(`url=/admin/router-proxy/${token}/cgi-bin/luci/`));
+  assert.ok(out.includes(`url=/admin/router-proxy/${token}/status.html`));
+  assert.ok(out.includes(`href="/admin/router-proxy/${token}/home.asp"`));
+  assert.ok(out.includes(`action="/admin/router-proxy/${token}/login"`));
+  assert.ok(out.includes(`window.location.href = "/admin/router-proxy/${token}/index.html"`));
+});
+
+test('rewriteLocationHeader keeps both root-relative and absolute 10.20.x.x redirects inside proxy', () => {
+  const token = 'f'.repeat(48);
+  const target = { targetIp: '10.20.0.221', targetPort: 8888, protocol: 'http' };
+  assert.equal(
+    proxyService.rewriteLocationHeader('http://10.20.0.221:8888/webpages/login.html', token, target),
+    `/admin/router-proxy/${token}/webpages/login.html`
+  );
+  assert.equal(
+    proxyService.rewriteLocationHeader('/index.html?ok=1', token, target),
+    `/admin/router-proxy/${token}/index.html?ok=1`
+  );
+});
