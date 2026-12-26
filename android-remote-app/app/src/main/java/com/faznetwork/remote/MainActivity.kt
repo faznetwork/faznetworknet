@@ -226,7 +226,7 @@ class MainActivity : Activity() {
             addView(text(t("Check your connection or open the 6-digit router support tool directly.", "ইন্টারনেট সংযোগ পরীক্ষা করুন অথবা সরাসরি ৬-ডিজিটের রাউটার সাপোর্ট খুলুন।"), 13.5f, muted).apply {
                 gravity = Gravity.CENTER; layoutParams = lp(top = 8, bottom = 18)
             })
-            addView(filledButton(t("Retry", "আবার চেষ্টা করুন"), top = 6).apply {
+            addView(primaryButton(t("Retry", "আবার চেষ্টা করুন"), top = 6).apply {
                 setOnClickListener {
                     offlineView.visibility = View.GONE
                     webView.visibility = View.VISIBLE
