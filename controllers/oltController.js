@@ -2407,5 +2407,6 @@ module.exports = {
   overlayInventory,
   refreshFromWebui,
   enrichOfflineReasons,
-  loadOltDevice
+  loadOltDevice,
+  deviceForPoll
 };

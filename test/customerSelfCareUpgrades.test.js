@@ -293,14 +293,20 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v5
-  assert.ok(sw.includes('faz-selfcare-shell-v5'), 'sw.js bumped to faz-selfcare-shell-v5');
+  // Service worker v6
+  assert.ok(sw.includes('faz-selfcare-shell-v6'), 'sw.js bumped to faz-selfcare-shell-v6');
 
-  // Regression: controller must not query nonexistent caller_id/router_device_id on customers or customer_id on olt_onu_inventory
+  // Regression: date-format.js (never faz-date.js), deviceForPoll in runCustomerOnuAction, liveMac/onuMac fallback
+  assert.ok(view.includes('/js/date-format.js'), 'customer-dashboard.ejs must load /js/date-format.js');
+  assert.ok(!view.includes('/js/faz-date.js'), 'customer-dashboard.ejs must not reference nonexistent /js/faz-date.js');
+  assert.ok(view.includes('c.lockedMac||c.liveMac||c.onuMac'), 'customer-dashboard.ejs must fall back to liveMac/onuMac');
+
   const ctrlSrc = fs.readFileSync(path.join(root, 'controllers', 'customerSelfCareController.js'), 'utf8');
   assert.doesNotMatch(ctrlSrc, /(?:SELECT|,)\s*(?:c\.)?caller_id\b[^;]*FROM\s+customers\b/i, 'must not select caller_id directly from customers');
   assert.doesNotMatch(ctrlSrc, /\brouter_device_id\b/, 'must use router_id, not router_device_id');
   assert.doesNotMatch(ctrlSrc, /olt_onu_inventory[^;]*customer_id/i, 'must not reference nonexistent olt_onu_inventory.customer_id');
+  assert.ok(ctrlSrc.includes('deviceForPoll'), 'runCustomerOnuAction must use deviceForPoll to decrypt OLT credentials');
+  assert.ok(ctrlSrc.includes('liveMac:') && ctrlSrc.includes('onuMac:'), 'profile() must return liveMac and onuMac');
 
   // Regression: fetchLiveSpeedOnce must read downloadMbps/uploadMbps without !d.available gate
   assert.ok(view.includes('d.downloadMbps') && view.includes('d.uploadMbps'), 'customer-dashboard.ejs must read downloadMbps and uploadMbps');

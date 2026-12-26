@@ -311,7 +311,7 @@
  </main>
 
  <script src="/js/i18n.js?v=20261226"></script>
- <script src="/js/faz-date.js?v=20261226"></script>
+ <script src="/js/date-format.js?v=20261226"></script>
  <script>
  (()=>{
   const $=id=>document.getElementById(id);
@@ -1021,7 +1021,7 @@
       +detail(tr("sc_monthly_fee","Monthly Fee"),money(c.monthlyFee))
       +detail(tr("sc_ip_address","IP Address"),c.ip||"—")
       +detail(tr("sc_uptime","Uptime"),c.uptime||"—")
-      +detail(tr("sc_mac_address","MAC Address"),c.lockedMac||"—")
+      +detail(tr("sc_mac_address","MAC Address"),c.lockedMac||c.liveMac||c.onuMac||"—")
       +detail(tr("sc_area_zone","Area / Zone"),c.areaZone||"—")
       +'</div></section>';
 
