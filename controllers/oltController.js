@@ -216,6 +216,8 @@ function deviceForPoll(row) {
   }
   return {
     id: row.id,
+    tenantId: row.tenantId ?? row.tenant_id,
+    tenant_id: row.tenantId ?? row.tenant_id,
     vendor: row.vendor,
     technology: row.technology,
     management_ip: row.managementIp,

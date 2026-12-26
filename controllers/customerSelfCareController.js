@@ -708,7 +708,8 @@ async function runCustomerOnuAction(req,res,kind){
   if(!deviceRow||Number(deviceRow.tenantId??deviceRow.tenant_id??customer.tenant_id)!==Number(customer.tenant_id)){
    return res.status(404).json({success:false,error:"Linked OLT device is unavailable."});
   }
-  const device=(!hardwareDepsOverride.loadOltDevice&&typeof oltCtrl.deviceForPoll==="function")?oltCtrl.deviceForPoll(deviceRow):deviceRow;
+  const rawDevice=(!hardwareDepsOverride.loadOltDevice&&typeof oltCtrl.deviceForPoll==="function")?oltCtrl.deviceForPoll(deviceRow):deviceRow;
+  const device={...rawDevice,id:rawDevice.id??deviceRow.id,tenantId:rawDevice.tenantId??rawDevice.tenant_id??customer.tenant_id,tenant_id:rawDevice.tenant_id??rawDevice.tenantId??customer.tenant_id};
   const coordinator=hardwareDepsOverride.coordinator||require("../services/olt/coordinator");
   const vsolCli=hardwareDepsOverride.vsolCli||require("../services/olt/vsolCli");
   await coordinator.run(device,{timeoutMs:25000},(signal)=>

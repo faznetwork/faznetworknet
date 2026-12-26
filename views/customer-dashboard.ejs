@@ -68,6 +68,8 @@
   }
   *{box-sizing:border-box}
   html,body{max-width:100%;overflow-x:hidden}
+  button{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0}
+  a{color:inherit}
   body{
    margin:0;
    font-family:'Google Sans','Hind Siliguri','Noto Sans Bengali',system-ui,-apple-system,sans-serif;
@@ -147,12 +149,16 @@
   .sc-badge-warn{background:var(--sc-gold-soft);color:var(--sc-gold);border:1px solid rgba(180,83,9,.25)}
   .sc-badge-crit{background:var(--sc-danger-soft);color:var(--sc-danger);border:1px solid rgba(220,38,38,.28)}
   .sc-tab-bar{background:var(--sc-surface);border:1px solid var(--sc-border);border-radius:1rem;padding:.375rem}
-  .sc-bottom-nav{background:var(--sc-surface);border-top:1px solid var(--sc-border);padding-bottom:env(safe-area-inset-bottom,0px)}
-  html[data-theme="dark"] .sc-bottom-nav{background:rgba(16,25,20,.96);backdrop-filter:blur(12px)}
+  .sc-bottom-nav{background:rgba(255,255,255,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--sc-border);padding-bottom:env(safe-area-inset-bottom,0px)}
+  html[data-theme="dark"] .sc-bottom-nav{background:rgba(16,25,20,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  .sc-bottom-pill{display:inline-flex;align-items:center;justify-content:center;padding:.25rem .9rem;border-radius:9999px;transition:background .15s,color .15s}
+  .sc-bottom-active .sc-bottom-pill{background:var(--sc-accent-soft);color:var(--sc-accent-text)}
   .sc-tab-active{background:var(--sc-accent);color:#ffffff}
   html[data-theme="dark"] .sc-tab-active{color:#0b1711}
   .sc-tab-idle{color:var(--sc-muted)}
   .sc-tab-idle:hover{background:var(--sc-muted-bg);color:var(--sc-text)}
+  .sc-signal-track{height:6px;width:100%;border-radius:9999px;background:var(--sc-muted-bg);overflow:hidden}
+  .sc-signal-fill{height:100%;border-radius:9999px;transition:width .25s ease}
   .topup-method-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.45rem;width:100%;min-height:84px;padding:.75rem;border-radius:1rem;border:1px solid var(--sc-border-strong);background:var(--sc-surface);color:var(--sc-text);transition:border-color .15s,transform .15s}
   .topup-method-card:hover:not(:disabled){border-color:var(--sc-accent);transform:translateY(-1px)}
   .topup-method-logo{display:flex;align-items:center;justify-content:center;height:36px;width:100%}
@@ -172,7 +178,7 @@
   .grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
   .gap-1\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-2\.5{gap:.625rem}.gap-3{gap:.75rem}.gap-3\.5{gap:.875rem}.gap-4{gap:1rem}
   .space-y-2>:not(:first-child){margin-top:.5rem}.space-y-2\.5>:not(:first-child){margin-top:.625rem}.space-y-3>:not(:first-child){margin-top:.75rem}.space-y-4>:not(:first-child){margin-top:1rem}.space-y-5>:not(:first-child){margin-top:1.25rem}
-  .relative{position:relative}.fixed{position:fixed}.sticky{position:sticky}.inset-0{inset:0}.top-0{top:0}.bottom-0{bottom:0}.left-0{left:0}.right-0{right:0}.z-30{z-index:30}.z-40{z-index:40}.z-50{z-index:50}
+  .relative{position:relative}.absolute{position:absolute}.fixed{position:fixed}.sticky{position:sticky}.inset-0{inset:0}.top-0{top:0}.bottom-0{bottom:0}.left-0{left:0}.right-0{right:0}.z-30{z-index:30}.z-40{z-index:40}.z-50{z-index:50}
   .min-h-screen{min-height:100vh}.min-w-0{min-width:0}.w-full{width:100%}.w-auto{width:auto}.h-full{height:100%}
   .w-1\.5{width:.375rem}.h-1\.5{height:.375rem}.w-4{width:1rem}.h-4{height:1rem}.w-5{width:1.25rem}.h-5{height:1.25rem}.w-6{width:1.5rem}.h-6{height:1.5rem}.w-8{width:2rem}.h-8{height:2rem}.w-9{width:2.25rem}.h-9{height:2.25rem}.h-10{height:2.5rem}.w-14{width:3.5rem}.h-14{height:3.5rem}
   .max-w-7xl{max-width:80rem}.max-w-md{max-width:28rem}.max-w-xs{max-width:20rem}.max-w-\[110px\]{max-width:110px}.max-w-\[130px\]{max-width:130px}
@@ -182,7 +188,7 @@
   .border{border-width:1px;border-style:solid;border-color:var(--sc-border)}.border-t{border-top-width:1px;border-top-style:solid;border-top-color:var(--sc-border)}.border-transparent{border-color:transparent}.first\:border-t-0:first-child{border-top-width:0}
   .text-xs{font-size:.75rem;line-height:1rem}.text-sm{font-size:.875rem;line-height:1.25rem}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-2xl{font-size:1.5rem;line-height:2rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}
   .font-medium{font-weight:500}.font-semibold{font-weight:600}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.uppercase{text-transform:uppercase}.tracking-tight{letter-spacing:-.025em}.tracking-wider{letter-spacing:.05em}.tracking-\[\.18em\]{letter-spacing:.18em}.tracking-\[\.35em\]{letter-spacing:.35em}.leading-5{line-height:1.25rem}.leading-6{line-height:1.5rem}
-  .text-left{text-align:left}.text-center{text-align:center}.text-right{text-align:right}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.break-all{word-break:break-all}.break-words{overflow-wrap:break-word}.whitespace-pre-wrap{white-space:pre-wrap}.no-underline,.text-decoration-none{text-decoration:none}
+  .text-left{text-align:left}.text-center{text-align:center}.text-right{text-align:right}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whitespace-nowrap{white-space:nowrap}.break-all{word-break:break-all}.break-words{overflow-wrap:break-word}.whitespace-pre-wrap{white-space:pre-wrap}.no-underline,.text-decoration-none{text-decoration:none}
   .overflow-hidden{overflow:hidden}.object-contain{object-fit:contain}.object-cover{object-fit:cover}.bg-current{background-color:currentColor}.bg-white{background-color:#fff}.bg-white\/15{background-color:rgba(255,255,255,.15)}.bg-white\/20{background-color:rgba(255,255,255,.2)}.border-white\/25{border-color:rgba(255,255,255,.25)}.text-white{color:#fff}.text-emerald-900{color:#064e3b}.opacity-80{opacity:.8}.opacity-85{opacity:.85}.opacity-90{opacity:.9}.opacity-95{opacity:.95}.backdrop-blur{backdrop-filter:blur(8px)}.transition{transition:all .15s ease}.accent-emerald-600{accent-color:#059669}
   @media(min-width:640px){.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:pt-7{padding-top:1.75rem}.sm\:p-6{padding:1.5rem}.sm\:p-7{padding:1.75rem}.sm\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.sm\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.sm\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}.sm\:flex-row{flex-direction:row}.sm\:items-center{align-items:center}.sm\:justify-between{justify-content:space-between}.sm\:text-right{text-align:right}.sm\:text-3xl{font-size:1.875rem;line-height:2.25rem}}
   @media(min-width:768px){.md\:flex{display:flex}.md\:hidden{display:none!important}.md\:pb-12{padding-bottom:3rem}}
@@ -837,9 +843,12 @@
     const health=d.signalHealth||"unknown";
     const healthLabel=health==="good"?tr("sc_onu_health_good","Good Signal"):health==="warning"?tr("sc_onu_health_warning","Weak Signal"):health==="critical"?tr("sc_onu_health_critical","Critical Signal"):(d.status||"Unknown");
     const healthKind=health==="good"?"good":health==="critical"?"bad":"warn";
+    const barPct=health==="good"?"88%":health==="warning"?"52%":health==="critical"?"22%":"40%";
+    const barColor=health==="good"?"var(--sc-accent)":health==="critical"?"var(--sc-danger)":"var(--sc-gold)";
     body.innerHTML='<div class="flex flex-wrap items-center justify-between gap-2 mb-3">'
      +'<div class="flex items-center gap-2">'+pill(d.status||"—",String(d.status||"").toLowerCase()==="online"?"online":"bad")+pill(healthLabel,healthKind)+'</div>'
      +'<span class="text-xs sc-subtle">'+esc(tr("sc_onu_updated","Updated"))+': '+esc(date(d.observedAt))+'</span></div>'
+     +'<div class="sc-signal-track mb-3"><div class="sc-signal-fill" style="width:'+barPct+';background:'+barColor+'"></div></div>'
      +'<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">'
      +detail(tr("sc_onu_rx","RX Power"),d.rxPowerDbm!=null?(Number(d.rxPowerDbm).toFixed(2)+" dBm"):"—")
      +detail(tr("sc_onu_tx","TX Power"),d.txPowerDbm!=null?(Number(d.txPowerDbm).toFixed(2)+" dBm"):"—")
@@ -847,8 +856,8 @@
      +detail(tr("sc_onu_id","ONU ID"),d.onuId||"—")
      +'</div>'
      +'<div class="mt-3 flex flex-wrap items-center gap-2">'
-     +(d.canReboot?'<button id="onuRebootBtn" type="button" class="sc-btn-secondary px-3.5 py-2 text-xs">'+esc(tr("sc_onu_reboot","Reboot ONU"))+'</button>':'')
-     +(d.canReset?'<button id="onuResetBtn" type="button" class="sc-btn-danger px-3.5 py-2 text-xs">'+esc(tr("sc_onu_reset","Reset ONU"))+'</button>':'')
+     +(d.canReboot?'<button id="onuRebootBtn" type="button" class="sc-btn-secondary rounded-full px-4 py-2 text-xs">'+esc(tr("sc_onu_reboot","Reboot ONU"))+'</button>':'')
+     +(d.canReset?'<button id="onuResetBtn" type="button" class="sc-btn-danger rounded-full px-4 py-2 text-xs">'+esc(tr("sc_onu_reset","Reset ONU"))+'</button>':'')
      +'</div>'
      +'<div id="onuActionBanner" class="mt-3 hidden rounded-xl p-3 text-xs font-semibold"></div>';
 
@@ -884,7 +893,7 @@
    document.querySelectorAll("[data-tab-btn]").forEach(b=>{
     const on=b.dataset.tabBtn===name;
     b.className=b.dataset.tabMode==="bottom"
-     ?("flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-bold transition "+(on?"sc-accent-text":"sc-muted"))
+     ?("flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-bold transition "+(on?"sc-bottom-active sc-accent-text":"sc-muted"))
      :("flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition "+(on?"sc-tab-active":"sc-tab-idle"));
    });
    syncLiveSpeedPolling();
@@ -908,7 +917,7 @@
     db.innerHTML=icon(ico,"h-4 w-4")+'<span data-key="'+i18nKey+'">'+esc(labelTxt)+'</span>';
     db.addEventListener("click",()=>switchDashboardTab(name));tabBar.appendChild(db);
     const mb=document.createElement("button");mb.type="button";mb.dataset.tabBtn=name;mb.dataset.tabMode="bottom";
-    mb.innerHTML=icon(ico,"h-5 w-5")+'<span data-key="'+i18nKey+'">'+esc(labelTxt)+'</span>';
+    mb.innerHTML='<span class="sc-bottom-pill">'+icon(ico,"h-5 w-5")+'</span><span data-key="'+i18nKey+'">'+esc(labelTxt)+'</span>';
     mb.addEventListener("click",()=>switchDashboardTab(name));bottomNav.appendChild(mb);
    });
    const move=(el,target)=>{if(el&&target)target.appendChild(el);};
@@ -1063,11 +1072,12 @@
     const supportTitle=isRoot?"FAZ Care Support":(brandNm+" Support");
     const custName=c.name||c.username||"Subscriber";
 
-    const avatarHtml='<div class="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white/25 bg-white/15 flex items-center justify-center text-lg font-extrabold text-white">'
+    const avatarHtml='<div id="heroAvatar" class="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white/25 bg-white/15 flex items-center justify-center text-lg font-extrabold text-white">'
      +'<span>'+esc(initials(custName))+'</span>'
-     +(c.photoUrl?'<img src="'+esc(c.photoUrl)+'" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">':'')
+     +(c.photoUrl?'<img src="'+esc(c.photoUrl)+'" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit" onload="var s=this.previousElementSibling;if(s)s.style.display=\'none\';" onerror="this.remove()">':'')
      +'</div>';
 
+    const daysPct=c.remainingDays!=null?Math.min(100,Math.max(4,Math.round((Number(c.remainingDays)/30)*100))):0;
     const heroHtml='<section class="sc-hero p-5 sm:p-7">'
      +'<div class="flex flex-wrap items-start justify-between gap-4">'
      +'<div class="flex items-start gap-3.5">'+avatarHtml
@@ -1077,11 +1087,11 @@
      +'<div class="text-left sm:text-right">'
      +'<p class="text-xs font-bold uppercase tracking-wider opacity-80">'+esc(tr("sc_expires_on","Expires On"))+'</p>'
      +'<p class="num-tabular mt-1 text-lg font-extrabold">'+esc(date(c.expiryDate))+'</p>'
-     +(c.remainingDays!=null?'<p class="num-tabular text-xs opacity-90">'+esc(String(c.remainingDays))+' '+esc(tr("sc_days_left","Days Left"))+'</p>':'')
+     +(c.remainingDays!=null?'<p class="num-tabular text-xs opacity-90">'+esc(String(c.remainingDays))+' '+esc(tr("sc_days_left","Days Left"))+'</p><div class="mt-1.5 h-1.5 w-full rounded-full bg-white/20 overflow-hidden"><div class="h-full rounded-full bg-white" style="width:'+daysPct+'%"></div></div>':'')
      +'</div></div>'
-     +(!isHotspot?'<div class="mt-5 flex flex-wrap items-center gap-2.5">'
-      +'<button id="pppoeRefreshBtn" type="button" class="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-xs font-bold text-white backdrop-blur hover:bg-white/25 transition">'+icon("refresh","h-4 w-4")+'<span>'+esc(tr("sc_pppoe_refresh","Refresh Connection"))+'</span></button>'
-      +'<button id="heroPayJumpBtn" type="button" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-emerald-900 hover:opacity-95 transition">'+icon("wallet","h-4 w-4")+'<span data-key="pay_bill">'+esc(tr("pay_bill","Pay Bill"))+'</span></button>'
+     +(!isHotspot?'<div class="mt-5 grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">'
+      +'<button id="pppoeRefreshBtn" type="button" class="inline-flex items-center justify-center gap-2 rounded-full bg-white/15 px-4 py-2.5 text-xs font-bold text-white backdrop-blur hover:bg-white/25 transition">'+icon("refresh","h-4 w-4")+'<span>'+esc(tr("sc_pppoe_refresh","Refresh Connection"))+'</span></button>'
+      +'<button id="heroPayJumpBtn" type="button" class="inline-flex items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-xs font-bold text-emerald-900 hover:opacity-95 transition">'+icon("wallet","h-4 w-4")+'<span data-key="pay_bill">'+esc(tr("pay_bill","Pay Bill"))+'</span></button>'
       +'<span id="pppoeRefreshStatus" class="text-xs font-semibold opacity-95"></span>'
       +'</div>':'')
      +'</section>';
@@ -1097,8 +1107,8 @@
       +'<div id="liveSpeedCard" class="sc-card p-5">'
       +'<div class="flex items-center justify-between gap-2"><div><h2 class="text-base font-bold sc-text">'+esc(tr("sc_live_speed","Live Speed"))+'</h2><p id="liveSpeedMeta" class="mt-0.5 text-xs sc-muted">'+esc(tr("sc_live_speed_sub","Real-time bandwidth on your connection"))+'</p></div><span class="flex h-9 w-9 items-center justify-center rounded-xl sc-badge-good">'+icon("bolt","h-4 w-4")+'</span></div>'
       +'<div class="mt-4 grid grid-cols-2 gap-3">'
-      +'<div class="sc-muted-box p-3.5"><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_download","Download"))+'</p><p id="liveSpeedRx" class="num-tabular mt-1 text-xl font-extrabold sc-accent-text">—</p></div>'
-      +'<div class="sc-muted-box p-3.5"><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_upload","Upload"))+'</p><p id="liveSpeedTx" class="num-tabular mt-1 text-xl font-extrabold sc-text">—</p></div>'
+      +'<div class="sc-muted-box p-3.5"><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_download","Download"))+'</p><p id="liveSpeedRx" class="num-tabular whitespace-nowrap mt-1 font-extrabold sc-accent-text" style="font-size:clamp(1.1rem,4.5vw,1.35rem)">—</p></div>'
+      +'<div class="sc-muted-box p-3.5"><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_upload","Upload"))+'</p><p id="liveSpeedTx" class="num-tabular whitespace-nowrap mt-1 font-extrabold sc-text" style="font-size:clamp(1.1rem,4.5vw,1.35rem)">—</p></div>'
       +'</div></div>'
       +'<div id="speedTestCard" class="sc-card p-5">'
       +'<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-base font-bold sc-text">'+esc(tr("sc_speedtest_title","Speed Test"))+'</h2><p class="mt-0.5 text-xs sc-muted">'+esc(tr("sc_speedtest_sub","Test latency, download and upload to your ISP"))+'</p></div><button id="speedTestBtn" type="button" class="sc-btn-primary px-4 py-2 text-xs">'+esc(tr("sc_speedtest_start","Run Speed Test"))+'</button></div>'
@@ -1133,11 +1143,18 @@
       +'<div id="macResetPendingPanel" class="mt-3 hidden"><div id="macResetPendingNote" class="sc-badge-warn rounded-xl p-3"></div></div>'
       +'<div id="macResetHistoryList" class="mt-4 space-y-2">'+macResetHistoryHtml(selfCareMacResetRequests)+'</div></section>';
 
-     // 5: Wallet & Online Top-up
+     // 5: Pay & Renew Now (Direct MFS + Reference ID + TrxID)
+     html+='<section class="sc-card p-5 space-y-3">'
+      +'<div><h2 class="text-base font-bold sc-text">'+esc(tr("sc_billing_pay_renew_title","Pay & Renew Now (bKash / Nagad)"))+'</h2><p class="mt-0.5 text-xs sc-muted">'+esc(tr("sc_billing_pay_renew_sub","Send Money with your Reference ID, then enter your TrxID to renew immediately."))+'</p></div>'
+      +'<div class="sc-badge-good flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5"><div><p class="text-[10px] font-bold uppercase tracking-wider">'+esc(tr("sc_billing_reference_label","Your Reference ID"))+'</p><p class="mono text-sm font-extrabold">'+esc(c.username)+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-copy="'+esc(c.username)+'">'+esc(tr("sc_copy","Copy"))+'</button></div>'
+      +paymentAccountList(c)
+      +'<form id="renewForm" class="mt-2 flex flex-col gap-2.5 sm:flex-row"><input id="renewTrx" required class="sc-input mono flex-1 px-3 py-2 text-sm" placeholder="'+esc(tr("sc_topup_trx_placeholder","Enter your payment TrxID"))+'"><button id="renewBtn" type="submit" class="sc-btn-primary px-5 py-2.5 text-xs">'+esc(tr("sc_verify_renew_line","Verify & Renew Line"))+'</button></form><p id="renewResult" class="text-xs font-semibold sc-muted"></p></section>';
+
+     // 6: Wallet & Auto-Renew (Optional advance balance via WhatsApp OTP)
      const wBal=Number(wallet.balance||0);
      const wAuto=Boolean(wallet.autoRenew);
      html+='<section class="sc-card p-5 space-y-4">'
-      +'<div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-base font-bold sc-text">'+esc(tr("sc_billing_wallet","Account Wallet"))+'</h2><p class="text-xs sc-muted">'+esc(tr("sc_billing_balance","Available Balance"))+'</p></div><p class="num-tabular text-2xl font-extrabold sc-accent-text">'+money(wBal)+'</p></div>'
+      +'<div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-base font-bold sc-text">'+esc(tr("sc_billing_wallet","Account Wallet"))+'</h2><p class="text-xs sc-muted">'+esc(tr("sc_billing_wallet_sub","Optional advance balance & auto-renew via WhatsApp OTP"))+'</p></div><p class="num-tabular text-2xl font-extrabold sc-accent-text">'+money(wBal)+'</p></div>'
       +'<div class="flex flex-wrap items-center justify-between gap-3 sc-muted-box p-3.5"><label class="flex items-center gap-2 text-sm font-semibold sc-text"><input id="walletAutoRenewToggle" type="checkbox" '+(wAuto?'checked':'')+' class="h-4 w-4 accent-emerald-600"><span>'+esc(tr("sc_billing_autorenew","Auto-renew from wallet"))+'</span></label><span id="walletAutoRenewStatus" class="text-xs sc-muted"></span></div>'
       +'<div class="flex flex-wrap items-center gap-2.5"><button id="walletRenewBtn" type="button" class="sc-btn-primary px-4 py-2.5 text-xs">'+esc(tr("sc_billing_renew_wallet","Renew from Wallet"))+'</button><a href="/api/customer/invoice/pdf" target="_blank" rel="noopener" class="sc-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs no-underline">'+icon("receipt","h-3.5 w-3.5")+'<span data-key="sc_download_invoice_pdf">'+esc(tr("sc_download_invoice_pdf","Download Invoice PDF"))+'</span></a><span id="walletRenewStatus" class="text-xs font-semibold sc-muted"></span></div>'
       +'<div class="border-t pt-4 sc-border"><p class="text-xs font-bold uppercase tracking-wider sc-subtle mb-2">'+esc(tr("sc_billing_topup","Add Balance (Top-Up)"))+'</p>'
@@ -1145,10 +1162,6 @@
       +'<label class="mb-2.5 flex items-center gap-2 text-xs sc-muted"><input id="walletTopupTerms" type="checkbox" checked class="h-4 w-4 accent-emerald-600"><span>'+esc(tr("sc_terms_agree","I agree to the payment & refund terms"))+'</span></label>'
       +'<p id="walletTopupTermsPrompt" class="mb-2 hidden text-xs font-semibold" style="color:var(--sc-danger)"></p>'
       +'<div class="space-y-2.5">'+walletTopupPgwHtml()+'<div class="grid grid-cols-2 gap-2.5">'+walletTopupMethodsHtml(c)+'</div></div></div></section>';
-
-     // 6: Manual MFS Renewal
-     html+='<section class="sc-card p-5"><h2 class="text-base font-bold sc-text">'+esc(tr("sc_billing_mfs_title","Manual bKash / Nagad Renewal"))+'</h2>'+paymentAccountList(c)
-      +'<form id="renewForm" class="mt-4 flex flex-col gap-2.5 sm:flex-row"><input id="renewTrx" required class="sc-input mono flex-1 px-3 py-2 text-sm" placeholder="'+esc(tr("sc_topup_trx_placeholder","Enter your payment TrxID"))+'"><button id="renewBtn" type="submit" class="sc-btn-primary px-5 py-2.5 text-xs">'+esc(tr("sc_verify_renew_line","Verify & Renew Line"))+'</button></form><p id="renewResult" class="mt-2 text-xs font-semibold sc-muted"></p></section>';
 
      // 7: Package Change
      html+='<section class="sc-card p-5"><h2 class="text-base font-bold sc-text mb-3">'+esc(tr("sc_billing_package_change","Request Package Change"))+'</h2>'

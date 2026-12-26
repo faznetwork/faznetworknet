@@ -1174,5 +1174,9 @@
   "sc_login_password_placeholder": "Your password",
   "sc_login_submit": "Sign In",
   "sc_login_verifying": "Signing in...",
-  "sc_login_failed": "Invalid username/phone or password."
+  "sc_login_failed": "Invalid username/phone or password.",
+  "sc_billing_pay_renew_title": "Pay & Renew Now (bKash / Nagad)",
+  "sc_billing_pay_renew_sub": "Send Money with your Reference ID, then enter your TrxID to renew immediately.",
+  "sc_billing_reference_label": "Your Reference ID",
+  "sc_billing_wallet_sub": "Optional advance balance & auto-renew via WhatsApp OTP"
 }

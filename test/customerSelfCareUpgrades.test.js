@@ -293,13 +293,17 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v8
-  assert.ok(sw.includes('faz-selfcare-shell-v8'), 'sw.js bumped to faz-selfcare-shell-v8');
+  // Service worker v9
+  assert.ok(sw.includes('faz-selfcare-shell-v9'), 'sw.js bumped to faz-selfcare-shell-v9');
   assert.ok(view.includes('/downloads/faz-care.apk'), 'customer-dashboard.ejs must link /downloads/faz-care.apk for browser fallback');
   assert.ok(!view.includes('cdn.tailwindcss.com'), 'customer-dashboard.ejs must not depend on cdn.tailwindcss.com');
   assert.ok(!view.includes('"/portal"') && !view.includes("'/portal'"), 'customer-dashboard.ejs must not redirect to /portal');
   assert.ok(view.includes('inlineLoginForm') && view.includes('/api/customer/login'), 'customer-dashboard.ejs must render inline customer login');
   assert.ok(view.includes('Promise.race([window.FazI18n.ready'), 'customer-dashboard.ejs must guard FazI18n.ready with timeout');
+  assert.ok(view.includes('.absolute{position:absolute}') && view.includes('button{border:0;'), 'customer-dashboard.ejs must include .absolute and button reset');
+  assert.ok(view.includes('id="liveSpeedRx" class="num-tabular whitespace-nowrap'), 'liveSpeedRx must use whitespace-nowrap');
+  const oltCtrlSrc = fs.readFileSync(path.join(root, 'controllers', 'oltController.js'), 'utf8');
+  assert.ok(/function deviceForPoll[\s\S]*tenantId:\s*row\.tenantId/.test(oltCtrlSrc), 'deviceForPoll must include tenantId');
 
   // Regression: date-format.js (never faz-date.js), deviceForPoll in runCustomerOnuAction, liveMac/onuMac fallback
   assert.ok(view.includes('/js/date-format.js'), 'customer-dashboard.ejs must load /js/date-format.js');

@@ -1174,5 +1174,9 @@
   "sc_login_password_placeholder": "আপনার পাসওয়ার্ড",
   "sc_login_submit": "লগইন করুন",
   "sc_login_verifying": "লগইন হচ্ছে...",
-  "sc_login_failed": "ভুল ইউজারনেম/ফোন বা পাসওয়ার্ড।"
+  "sc_login_failed": "ভুল ইউজারনেম/ফোন বা পাসওয়ার্ড।",
+  "sc_billing_pay_renew_title": "এখনই পে ও রিনিউ করুন (বিকাশ / নগদ)",
+  "sc_billing_pay_renew_sub": "আপনার রেফারেন্স আইডি দিয়ে Send Money করে TrxID দিন — সাথে সাথে লাইন রিনিউ হবে।",
+  "sc_billing_reference_label": "আপনার রেফারেন্স আইডি",
+  "sc_billing_wallet_sub": "ঐচ্ছিক অ্যাডভান্স ব্যালেন্স ও হোয়াটসঅ্যাপ ওটিপি দিয়ে অটো-রিনিউ"
 }
