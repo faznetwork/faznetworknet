@@ -170,3 +170,87 @@ test('createOrReuseForward binds listener, syncs ephemeral_input, reuses TTL, an
   assert.equal(closedCount, 1);
   assert.deepEqual(syncedPayloads[1], { op: 'sync_input', ports: [] });
 });
+
+test('proxyToUpstream enforces max 2 concurrent upstream requests per session', async () => {
+  let active = 0;
+  let maxActive = 0;
+  const transport = {
+    request(_opts, cb) {
+      const req = new EventEmitter();
+      req.end = () => {
+        active++;
+        if (active > maxActive) maxActive = active;
+        setTimeout(() => {
+          const res = new EventEmitter();
+          res.statusCode = 200;
+          res.headers = { 'content-length': '2', 'content-type': 'text/plain' };
+          cb(res);
+          res.emit('data', Buffer.from('ok'));
+          res.emit('end');
+          active--;
+        }, 20);
+      };
+      req.destroy = () => {};
+      return req;
+    }
+  };
+  const entry = { publicPort: 26335, targetIp: '10.50.0.2', targetPort: 8443, upstreamProtocol: 'https' };
+  const makeRes = () => ({
+    headersSent: false,
+    writableEnded: false,
+    writeHead() { this.headersSent = true; },
+    end() { this.writableEnded = true; }
+  });
+
+  await Promise.all(
+    Array.from({ length: 6 }, (_, i) =>
+      dnatService.proxyToUpstream({ method: 'GET', url: `/a${i}.js`, headers: {} }, makeRes(), entry, 'vpn.faznetwork.com', { transport })
+    )
+  );
+  assert.equal(maxActive, 2);
+});
+
+test('proxyToUpstream retries once when GET response truncates before Content-Length', async () => {
+  let attempt = 0;
+  const transport = {
+    request(_opts, cb) {
+      const req = new EventEmitter();
+      req.end = () => {
+        attempt++;
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = { 'content-length': '10', 'content-type': 'application/javascript' };
+        cb(res);
+        if (attempt === 1) {
+          res.emit('data', Buffer.from('1234'));
+          res.emit('close');
+        } else {
+          res.emit('data', Buffer.from('1234567890'));
+          res.emit('end');
+        }
+      };
+      req.destroy = () => {};
+      return req;
+    }
+  };
+  const entry = { publicPort: 26335, targetIp: '10.50.0.2', targetPort: 8443, upstreamProtocol: 'https' };
+  let status = 0;
+  let body = null;
+  const res = {
+    headersSent: false,
+    writableEnded: false,
+    writeHead(s) { status = s; this.headersSent = true; },
+    end(b) { body = b; this.writableEnded = true; }
+  };
+
+  await dnatService.proxyToUpstream(
+    { method: 'GET', url: '/js/su/widgets.js', headers: {} },
+    res,
+    entry,
+    'vpn.faznetwork.com',
+    { transport, retryDelayMs: 5 }
+  );
+  assert.equal(attempt, 2);
+  assert.equal(status, 200);
+  assert.equal(body.toString('utf8'), '1234567890');
+});

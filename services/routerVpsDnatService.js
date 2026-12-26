@@ -11,8 +11,11 @@ const DEFAULT_MIN_PORT = 26000;
 const DEFAULT_MAX_PORT = 26999;
 const DEFAULT_TTL_MINUTES = 20;
 const MAX_CONCURRENT_RULES = 50;
+const MAX_CONCURRENT_UPSTREAM = 2;
+const MAX_BUFFERED_GET_BYTES = 2 * 1024 * 1024;
+const RETRY_DELAY_MS = 150;
 const PROBE_TIMEOUT_MS = 2500;
-const UPSTREAM_TIMEOUT_MS = 15000;
+const UPSTREAM_TIMEOUT_MS = 30000;
 const HELPER_PATH = "/usr/local/sbin/faz-ephemeral-dnat";
 const DEFAULT_TLS_CERT = "/etc/letsencrypt/live/vpn.faznetwork.com/fullchain.pem";
 const DEFAULT_TLS_KEY = "/etc/letsencrypt/live/vpn.faznetwork.com/privkey.pem";
@@ -250,15 +253,48 @@ function rewriteProxySetCookie(cookieHeader) {
   return list.filter(Boolean).map((entry) => String(entry).replace(/;\s*Domain=[^;]*/gi, ""));
 }
 
-function proxyToUpstream(req, res, entry, publicHost, { transport, ttlMs } = {}) {
-  if (ttlMs) entry.expiresAt = Date.now() + ttlMs;
+function runWithSessionLimit(entry, fn) {
+  if (!entry._upstreamQueue) entry._upstreamQueue = [];
+  if (typeof entry._activeUpstream !== "number") entry._activeUpstream = 0;
+
+  const acquire = () => {
+    if (entry._activeUpstream < MAX_CONCURRENT_UPSTREAM) {
+      entry._activeUpstream++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      entry._upstreamQueue.push(resolve);
+    });
+  };
+
+  const release = () => {
+    entry._activeUpstream = Math.max(0, entry._activeUpstream - 1);
+    while (entry._activeUpstream < MAX_CONCURRENT_UPSTREAM && entry._upstreamQueue.length > 0) {
+      const next = entry._upstreamQueue.shift();
+      entry._activeUpstream++;
+      next();
+    }
+  };
+
+  return acquire().then(async () => {
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  });
+}
+
+function singleUpstreamAttempt(req, res, entry, publicHost, { transport } = {}) {
   const proto = entry.upstreamProtocol || "http";
   const client = transport || (proto === "https" ? https : http);
+  const method = String(req.method || "GET").toUpperCase();
+  const isGetOrHead = method === "GET" || method === "HEAD";
   const headers = buildProxyUpstreamHeaders(req, entry, publicHost);
   const reqOpts = {
     host: entry.targetIp,
     port: entry.targetPort,
-    method: req.method || "GET",
+    method,
     path: req.url || "/",
     headers,
     agent: false,
@@ -274,10 +310,10 @@ function proxyToUpstream(req, res, entry, publicHost, { transport, ttlMs } = {})
 
   return new Promise((resolve) => {
     let settled = false;
-    const done = () => {
+    const finish = (outcome) => {
       if (!settled) {
         settled = true;
-        resolve();
+        resolve(outcome);
       }
     };
 
@@ -291,21 +327,64 @@ function proxyToUpstream(req, res, entry, publicHost, { transport, ttlMs } = {})
       if (outHeaders["set-cookie"]) {
         outHeaders["set-cookie"] = rewriteProxySetCookie(outHeaders["set-cookie"]);
       }
+
+      const clHeader = upstreamRes.headers ? upstreamRes.headers["content-length"] : undefined;
+      const expectedLen = clHeader !== undefined && /^\d+$/.test(String(clHeader).trim())
+        ? Number(String(clHeader).trim())
+        : null;
+      const shouldBuffer = isGetOrHead && expectedLen !== null && expectedLen <= MAX_BUFFERED_GET_BYTES;
+
+      if (shouldBuffer) {
+        const chunks = [];
+        let receivedBytes = 0;
+        let finalized = false;
+
+        upstreamRes.on("data", (chunk) => {
+          receivedBytes += chunk.length;
+          chunks.push(chunk);
+        });
+
+        const completeBuffered = (fromError = false) => {
+          if (finalized) return;
+          finalized = true;
+          const truncated = method === "GET" && receivedBytes < expectedLen;
+          if (truncated || (fromError && receivedBytes === 0 && expectedLen > 0)) {
+            return finish({
+              status: "retry",
+              statusCode: 502,
+              errorMessage: `Truncated upstream response (${receivedBytes}/${expectedLen} bytes).`
+            });
+          }
+          if (!res.headersSent) {
+            res.writeHead(upstreamRes.statusCode || 200, outHeaders);
+          }
+          if (!res.writableEnded) {
+            res.end(method === "HEAD" ? undefined : Buffer.concat(chunks));
+          }
+          finish({ status: "sent" });
+        };
+
+        upstreamRes.on("end", () => completeBuffered(false));
+        upstreamRes.on("close", () => completeBuffered(false));
+        upstreamRes.on("error", () => completeBuffered(true));
+        return;
+      }
+
       if (!res.headersSent) {
         res.writeHead(upstreamRes.statusCode || 200, outHeaders);
       }
       upstreamRes.pipe(res);
-      upstreamRes.on("end", done);
+      upstreamRes.on("end", () => finish({ status: "sent" }));
       upstreamRes.on("close", () => {
         if (!res.writableEnded) {
           try { res.end(); } catch (_) {}
         }
-        done();
+        finish({ status: "sent" });
       });
       upstreamRes.on("error", () => {
         if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
         if (!res.writableEnded) res.end("Customer router connection interrupted.");
-        done();
+        finish({ status: "sent" });
       });
     });
 
@@ -313,21 +392,30 @@ function proxyToUpstream(req, res, entry, publicHost, { transport, ttlMs } = {})
       try { upstreamReq.destroy(new Error("Upstream router timed out.")); } catch (_) {}
     });
     upstreamReq.on("error", (err) => {
+      if (!res.headersSent && isGetOrHead) {
+        return finish({
+          status: "retry",
+          statusCode: 504,
+          errorMessage: "Unable to reach customer router: " + String(err?.message || "timeout").slice(0, 120)
+        });
+      }
       if (!res.headersSent) {
         res.writeHead(504, { "content-type": "text/plain" });
         res.end("Unable to reach customer router: " + String(err?.message || "timeout").slice(0, 120));
       } else if (!res.writableEnded) {
         try { res.end(); } catch (_) {}
       }
-      done();
+      finish({ status: "sent" });
     });
 
-    req.on("aborted", () => {
-      try { upstreamReq.destroy(); } catch (_) {}
-      done();
-    });
+    if (typeof req.on === "function") {
+      req.on("aborted", () => {
+        try { upstreamReq.destroy(); } catch (_) {}
+        finish({ status: "sent" });
+      });
+    }
 
-    if (req.method === "GET" || req.method === "HEAD") {
+    if (isGetOrHead) {
       upstreamReq.end();
     } else if (typeof req.pipe === "function") {
       req.pipe(upstreamReq);
@@ -335,6 +423,29 @@ function proxyToUpstream(req, res, entry, publicHost, { transport, ttlMs } = {})
       upstreamReq.end();
     }
   });
+}
+
+async function proxyToUpstream(req, res, entry, publicHost, { transport, ttlMs, retryDelayMs } = {}) {
+  if (ttlMs) entry.expiresAt = Date.now() + ttlMs;
+  const delay = Number.isFinite(Number(retryDelayMs)) ? Number(retryDelayMs) : RETRY_DELAY_MS;
+
+  const first = await runWithSessionLimit(entry, () =>
+    singleUpstreamAttempt(req, res, entry, publicHost, { transport })
+  );
+  if (first.status !== "retry" || res.headersSent || req.aborted) return;
+
+  if (delay > 0) {
+    await new Promise((r) => setTimeout(r, delay));
+  }
+  if (res.headersSent || req.aborted) return;
+
+  const second = await runWithSessionLimit(entry, () =>
+    singleUpstreamAttempt(req, res, entry, publicHost, { transport })
+  );
+  if (second.status === "retry" && !res.headersSent) {
+    res.writeHead(second.statusCode || 502, { "content-type": "text/plain" });
+    res.end(second.errorMessage || "Customer router connection interrupted.");
+  }
 }
 
 function defaultTlsLoader(cfg) {
