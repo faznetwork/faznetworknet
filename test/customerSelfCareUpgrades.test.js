@@ -296,6 +296,13 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   // Service worker v3
   assert.ok(sw.includes('faz-selfcare-shell-v3'), 'sw.js bumped to faz-selfcare-shell-v3');
 
+  // Verify EJS renders cleanly for both root tenant and SaaS tenant
+  const ejs = require('ejs');
+  const rootHtml = ejs.render(view, { isRootTenant: true, brandSettings: { company_name: 'FAZ NETWORK' } });
+  assert.ok(rootHtml.includes('FAZ Care'), 'root tenant renders FAZ Care');
+  const saasHtml = ejs.render(view, { isRootTenant: false, tenant: { name: 'Alpha Net' }, brandSettings: { company_name: 'Alpha Net' } });
+  assert.ok(saasHtml.includes('<title>Alpha Net — Alpha Net</title>') && !saasHtml.includes('<title>FAZ Care'), 'SaaS tenant uses dynamic brandName');
+
   // Locale parity
   const enKeys = Object.keys(en);
   const bnKeys = Object.keys(bn);
