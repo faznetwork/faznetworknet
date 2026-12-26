@@ -170,6 +170,19 @@
     }, 3000);
   }
 
+  function buildDirectIpUrl(c) {
+    if (!c || !c.liveIp) return null;
+    var port = Number(c.detectedPort || c.customPort || c.port || 80);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) port = 80;
+    var proto = (port === 443 || port === 8443 || c.protocol === "https") ? "https" : "http";
+    var portSuffix = ((proto === "http" && port === 80) || (proto === "https" && port === 443)) ? "" : (":" + port);
+    return proto + "://" + c.liveIp + portSuffix + "/";
+  }
+  function openDirectIp(c) {
+    var direct = buildDirectIpUrl(c);
+    if (direct) window.open(direct, "_blank", "noopener,noreferrer");
+  }
+
   function select(c) {
     selected.replaceChildren();
     var card = el("div", "border rounded-4 p-3 d-flex flex-wrap align-items-center gap-3");
@@ -201,6 +214,13 @@
       if (!c.online) open.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
       open.addEventListener("click", function () { openRemote(c, open); });
       card.appendChild(open);
+      if (c.liveIp) {
+        var directBtn = el("button", "btn btn-outline-secondary rounded-pill px-3", "Direct IP");
+        directBtn.type = "button";
+        directBtn.title = "Open " + buildDirectIpUrl(c) + " directly (Office WiFi / WireGuard)";
+        directBtn.addEventListener("click", function () { openDirectIp(c); });
+        card.appendChild(directBtn);
+      }
     }
     selected.appendChild(card);
   }
@@ -288,6 +308,11 @@
           var open = el("a", "btn btn-sm btn-success rounded-pill", t("mcr_open_router", "Open Router"));
           open.href = s.openPath; open.target = "_blank"; open.rel = "noopener";
           actions.appendChild(open);
+    if (c.liveIp) {
+      var directRowBtn = action("Direct IP", "btn btn-outline-secondary", function () { openDirectIp(c); });
+      directRowBtn.title = "Open " + buildDirectIpUrl(c) + " directly (Office WiFi / WireGuard)";
+      actions.appendChild(directRowBtn);
+    }
         }
         var stop = el("button", "btn btn-sm btn-outline-danger rounded-pill", t("mcr_stop", "Stop"));
         stop.type = "button";
@@ -411,6 +436,11 @@
     open.setAttribute("aria-disabled", String(disabled));
     if (status === "unknown") open.title = "Check availability on open";
     actions.appendChild(open);
+    if (c.liveIp) {
+      var directRowBtn = action("Direct IP", "btn btn-outline-secondary", function () { openDirectIp(c); });
+      directRowBtn.title = "Open " + buildDirectIpUrl(c) + " directly (Office WiFi / WireGuard)";
+      actions.appendChild(directRowBtn);
+    }
     if (status !== "checking") {
       var edit = action(status === "open" ? "" : "Set Port", "btn btn-outline-secondary", function () { setPort(c, edit); });
       if (status === "open") {

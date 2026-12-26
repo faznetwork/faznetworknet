@@ -83,6 +83,11 @@ test('buildProxyUpstreamHeaders, rewriteProxyLocation, and rewriteProxySetCookie
   }, entry, 'vpn.faznetwork.com');
   assert.equal(subHeaders.host, '10.50.0.2:8443');
   assert.equal(subHeaders.connection, 'keep-alive');
+
+  const httpEntry = { publicPort: 26931, targetIp: '10.20.0.236', targetPort: 80, upstreamProtocol: 'http' };
+  const httpHeaders = dnatService.buildProxyUpstreamHeaders({ url: '/', headers: {} }, httpEntry, 'vpn.faznetwork.com');
+  assert.equal(httpHeaders.host, '10.20.0.236');
+  assert.equal(httpHeaders.connection, 'close');
   assert.equal(subHeaders.origin, 'https://10.50.0.2:8443');
   assert.equal(subHeaders.referer, 'https://10.50.0.2:8443/');
   assert.equal(subHeaders.cookie, 'sysauth=abc');
