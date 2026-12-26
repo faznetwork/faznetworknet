@@ -251,11 +251,6 @@
           var open = el("a", "btn btn-sm btn-success rounded-pill", t("mcr_open_router", "Open Router"));
           open.href = s.openPath; open.target = "_blank"; open.rel = "noopener";
           actions.appendChild(open);
-    if (c.liveIp) {
-      var directRowBtn = action("Direct IP", "btn btn-outline-secondary", function () { openDirectIp(c); });
-      directRowBtn.title = "Open " + buildDirectIpUrl(c) + " directly (Office WiFi / WireGuard)";
-      actions.appendChild(directRowBtn);
-    }
         }
         var stop = el("button", "btn btn-sm btn-outline-danger rounded-pill", t("mcr_stop", "Stop"));
         stop.type = "button";

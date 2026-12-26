@@ -149,18 +149,63 @@ object NetworkHelper {
     private fun hasInternetCap(ctx: Context, net: Network?): Boolean =
         caps(ctx, net)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
+    @Volatile private var wifiPanelReachable: Boolean? = null
+    @Volatile private var wifiPanelCheckedAt: Long = 0L
+
     /**
-     * Network that carries traffic to the panel: cellular first (the
-     * router Wi-Fi often has no working internet, which is exactly when
-     * remote support is needed), validated Wi-Fi as the fallback, then
-     * any internet-capable network, then the system default.
+     * Probes PANEL_BASE_URL directly over the Wi-Fi network (2.5s timeout,
+     * cached 10s). On Rescue DHCP Walled-Garden Wi-Fi, Android marks the
+     * link unvalidated (NET_CAPABILITY_VALIDATED == false), yet faznetwork.com
+     * is directly reachable without Mobile Data.
+     */
+    fun canReachPanelOverWifi(ctx: Context, force: Boolean = false): Boolean {
+        val wifi = wifiNetwork(ctx) ?: run {
+            wifiPanelReachable = false
+            return false
+        }
+        val now = System.currentTimeMillis()
+        val cached = wifiPanelReachable
+        if (!force && cached != null && now - wifiPanelCheckedAt < 10_000L) {
+            return cached
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            return cached ?: false
+        }
+        val reachable = try {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                .readTimeout(2500, TimeUnit.MILLISECONDS)
+                .socketFactory(wifi.socketFactory)
+                .dns(object : Dns {
+                    override fun lookup(hostname: String): List<InetAddress> =
+                        wifi.getAllByName(hostname).toList()
+                })
+                .build()
+            val req = okhttp3.Request.Builder()
+                .url("$PANEL_BASE_URL/api/remote-router/branding")
+                .get()
+                .build()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (_: Exception) {
+            false
+        }
+        wifiPanelReachable = reachable
+        wifiPanelCheckedAt = System.currentTimeMillis()
+        return reachable
+    }
+
+    /**
+     * Network that carries traffic to the panel: Wi-Fi first when validated
+     * OR when faznetwork.com is directly reachable (Rescue DHCP Walled Garden),
+     * then cellular fallback, then any internet-capable network / activeNetwork.
      */
     fun upstreamNetwork(ctx: Context): Network? {
-        val cellular = cellularNetwork(ctx)
         val wifi = wifiNetwork(ctx)
+        val cellular = cellularNetwork(ctx)
         return when {
-            validated(ctx, cellular) -> cellular
             validated(ctx, wifi) -> wifi
+            wifi != null && canReachPanelOverWifi(ctx) -> wifi
+            validated(ctx, cellular) -> cellular
             hasInternetCap(ctx, cellular) -> cellular
             hasInternetCap(ctx, wifi) -> wifi
             else -> try { cm(ctx)?.activeNetwork } catch (_: Exception) { null }
@@ -168,13 +213,16 @@ object NetworkHelper {
     }
 
     /**
-     * Wait briefly for a validated upstream. After ensureNetworks() the
-     * cellular leg can take a few seconds to come up when the router
-     * Wi-Fi has no internet; pairing immediately would fail. If Wi-Fi is
-     * already validated we do not wait for cellular. Blocking: call from
+     * Wait briefly for an upstream network. Returns immediately (0ms stall)
+     * when Wi-Fi is validated or can reach faznetwork.com directly (e.g.
+     * Rescue DHCP Walled Garden with Mobile Data OFF). Blocking: call from
      * a background thread only.
      */
     fun awaitUpstream(ctx: Context, timeoutMs: Long = 8000): Network? {
+        val wifi = wifiNetwork(ctx)
+        if (validated(ctx, wifi) || (wifi != null && canReachPanelOverWifi(ctx))) {
+            return wifi
+        }
         val deadline = System.currentTimeMillis() + timeoutMs
         while (true) {
             if (validated(ctx, cellularNetwork(ctx)) || validated(ctx, wifiNetwork(ctx))) {
@@ -273,11 +321,11 @@ object NetworkHelper {
             ctx.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo
         } catch (_: Exception) { null }
         if (info != null) ssid = (info.ssid ?: "").trim('"').takeUnless { it == "<unknown ssid>" } ?: ""
-        val wifiInternet = validated(ctx, wifi)
+        val wifiInternet = validated(ctx, wifi) || (wifi != null && wifiPanelReachable == true)
         val cellular = cellularNetwork(ctx)
         val upstream = when {
-            validated(ctx, cellular) -> "cellular"
             wifiInternet -> "wifi"
+            validated(ctx, cellular) -> "cellular"
             hasInternetCap(ctx, cellular) -> "cellular"
             hasInternetCap(ctx, wifi) -> "wifi"
             else -> "none"

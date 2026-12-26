@@ -143,7 +143,7 @@ class MainActivity : Activity() {
             setBackgroundColor(navy)
             setPadding(dp(14), dp(8), dp(14), dp(8))
         }
-        topBar.addView(text("FAZ Care", 15.5f, Color.WHITE, bold = true).apply {
+        topBar.addView(text("Faz Care", 15.5f, Color.WHITE, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
         topBar.addView(TextView(this).apply {
@@ -347,7 +347,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun isNativeApp(): Boolean = true
         @JavascriptInterface
-        fun getAppVersion(): String = "3.2"
+        fun getAppVersion(): String = "3.3"
     }
 
     private fun showNativeSupport() {
@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) }
         }
-        titles.addView(text("FAZ Care", 23f, Color.WHITE, bold = true))
+        titles.addView(text("Faz Care", 23f, Color.WHITE, bold = true))
         titles.addView(text(t("ISP Router Support", "ISP রাউটার সাপোর্ট"), 13.5f,
             Color.parseColor("#BFD3EA")))
         header.addView(titles)
@@ -719,6 +719,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked -> consentChecked = checked }
         })
         inner.addView(primaryButton(t("Connect Support", "সংযোগ করুন")).apply {
+            val idleLabel = t("Connect Support", "সংযোগ করুন")
             setOnClickListener {
                 code = codeInput.text.toString().trim(); codeDraft = code
                 if (!consentChecked) {
@@ -737,7 +738,12 @@ class MainActivity : Activity() {
                         "রাউটারের গেটওয়ে প্রাইভেট ঠিকানা নয়; এগোনো যাবে না"))
                     return@setOnClickListener
                 }
-                preview()
+                isEnabled = false
+                text = t("Connecting…", "যুক্ত হচ্ছে…")
+                preview {
+                    isEnabled = true
+                    text = idleLabel
+                }
             }
         })
         content.addView(codeCard)
@@ -750,6 +756,7 @@ class MainActivity : Activity() {
     private fun fetchStartupBranding() {
         pool.execute {
             try {
+                NetworkHelper.canReachPanelOverWifi(this, force = true)
                 NetworkHelper.awaitUpstream(this)
                 val req = Request.Builder().url(server + "/api/remote-router/branding").get().build()
                 NetworkHelper.upstreamClient(this).newCall(req).execute().use { r ->
@@ -765,6 +772,8 @@ class MainActivity : Activity() {
                                 }
                             }
                         }
+                    } else if (screen == "code") {
+                        handler.post { showCodeScreen() }
                     }
                 }
             } catch (_: Exception) {}
@@ -796,10 +805,11 @@ class MainActivity : Activity() {
             } catch (e: Exception) { handler.post { cb(null, e.message) } }
         }
     }
-    private fun preview() {
+    private fun preview(onDone: (() -> Unit)? = null) {
         val body = JSONObject().put("code", code).put("wifi_ssid", wifi.ssid)
             .put("gateway_ip", wifi.gatewayIp).put("device_name", Build.MODEL)
         postJson("/api/remote-router/pair/preview", body) { json, err ->
+            onDone?.invoke()
             if (json == null) { toast(err ?: "Error"); return@postJson }
             appSecret = json.optString("app_secret")
             ispName = json.optString("tenantName", "ISP")
@@ -827,7 +837,15 @@ class MainActivity : Activity() {
             "আপনার ISP শুধু ৩০ মিনিট আপনার রাউটারের সেটিংস পেজ খুলতে পারবে — আপনার ফোন, ছবি বা মেসেজ কখনোই নয়। যেকোনো সময় সংযোগ বিচ্ছিন্ন করতে পারবেন।"),
             14.5f, muted).apply { layoutParams = lp(top = 8); setLineSpacing(0f, 1.25f) })
         inner.addView(primaryButton(t("Allow for 30 minutes", "৩০ মিনিটের জন্য অনুমতি দিন")).apply {
-            setOnClickListener { allow() }
+            val idleLabel = t("Allow for 30 minutes", "৩০ মিনিটের জন্য অনুমতি দিন")
+            setOnClickListener {
+                isEnabled = false
+                text = t("Connecting…", "যুক্ত হচ্ছে…")
+                allow {
+                    isEnabled = true
+                    text = idleLabel
+                }
+            }
         })
         inner.addView(outlinedButton(t("Cancel", "বাতিল"), muted).apply {
             setOnClickListener { showCodeScreen() }
@@ -835,9 +853,10 @@ class MainActivity : Activity() {
         content.addView(cardView)
         helplineCard()?.let { content.addView(it) }
     }
-    private fun allow() {
+    private fun allow(onDone: (() -> Unit)? = null) {
         val body = JSONObject().put("code", code).put("app_secret", appSecret)
         postJson("/api/remote-router/pair/allow", body) { json, err ->
+            onDone?.invoke()
             if (json == null) { toast(err ?: "Error"); return@postJson }
             TunnelState.code = code; TunnelState.gatewayIp = wifi.gatewayIp
             TunnelState.sessionToken = json.optString("sessionToken")

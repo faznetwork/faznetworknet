@@ -136,4 +136,7 @@ test('resolveCustomer resolves numeric usernames (e.g. 10006) within tenant and 
   assert.deepEqual(queries[0].params,['10006',1,false]);
   const uiSrc=require('node:fs').readFileSync('public/js/manage-customer-router.js','utf8');
   assert.ok(uiSrc.includes('var custKey = c.id != null ? c.id : c.username;'), 'Generate Code must pass canonical c.id when present');
+  const sessStart=uiSrc.indexOf('async function loadSessions');
+  const sessEnd=uiSrc.indexOf('function success(',sessStart);
+  assert.doesNotMatch(uiSrc.slice(sessStart,sessEnd),/\bc\.liveIp\b/, 'loadSessions must not reference undefined c.liveIp');
 });
