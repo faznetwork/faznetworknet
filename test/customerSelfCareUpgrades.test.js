@@ -293,8 +293,8 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v4
-  assert.ok(sw.includes('faz-selfcare-shell-v4'), 'sw.js bumped to faz-selfcare-shell-v4');
+  // Service worker v5
+  assert.ok(sw.includes('faz-selfcare-shell-v5'), 'sw.js bumped to faz-selfcare-shell-v5');
 
   // Regression: controller must not query nonexistent caller_id/router_device_id on customers or customer_id on olt_onu_inventory
   const ctrlSrc = fs.readFileSync(path.join(root, 'controllers', 'customerSelfCareController.js'), 'utf8');
@@ -305,6 +305,16 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   // Regression: fetchLiveSpeedOnce must read downloadMbps/uploadMbps without !d.available gate
   assert.ok(view.includes('d.downloadMbps') && view.includes('d.uploadMbps'), 'customer-dashboard.ejs must read downloadMbps and uploadMbps');
   assert.ok(!view.includes('!d.available'), 'customer-dashboard.ejs must not gate live speed on !d.available');
+
+  // Regression: Data Usage, Refer & Earn, 2-tap confirm, Photo Avatar, Invoice PDF, 3-step OTP Top-Up, FazCareNative
+  assert.ok(view.includes('d.summary') && view.includes('d.cycle') && view.includes('d.daily') && view.includes('d.monthly'), 'loadUsage must read summary/cycle/daily/monthly');
+  assert.ok(!view.includes('d.usage'), 'loadUsage must not read nonexistent d.usage');
+  assert.ok(view.includes('totalReferrals') && view.includes('totalEarned'), 'loadReferralCard must read totalReferrals and totalEarned');
+  assert.ok(!view.includes('totalReferred') && !view.includes('totalBonus'), 'loadReferralCard must not read totalReferred/totalBonus');
+  assert.ok(!view.includes('window.confirm('), 'must have 0 window.confirm calls (use 2-tap confirm)');
+  assert.ok(view.includes('/api/customer/invoice/pdf') && view.includes('c.photoUrl'), 'must include Invoice PDF download and c.photoUrl avatar');
+  assert.ok(view.includes('/api/customer/wallet/otp/send') && view.includes('/api/customer/wallet/otp/verify'), 'must include 3-step WhatsApp OTP top-up flow');
+  assert.ok(view.includes('FazCareNative') && view.includes('openRemoteSupport'), 'must include FazCareNative.openRemoteSupport hook');
 
   // Verify EJS renders cleanly for both root tenant and SaaS tenant
   const ejs = require('ejs');
