@@ -1179,5 +1179,13 @@
   "sc_usage_monthly_tab": "Monthly",
   "sc_days_short": "days",
   "sc_no_usage_days": "No recent daily usage.",
-  "sc_no_usage_months": "No monthly history yet."
+  "sc_no_usage_months": "No monthly history yet.",
+  "sc_usage_cycle_tab": "Billing Cycle",
+  "sc_usage_today_tab": "Today",
+  "sc_pay_portal_title": "Pay Bill",
+  "sc_pay_portal_choose": "Choose Payment Method",
+  "sc_pay_portal_back": "← Back",
+  "sc_pay_portal_open": "1. Open {provider} app → Send Money",
+  "sc_pay_portal_number": "Send Money Number",
+  "sc_pay_portal_ref_mandatory": "Reference (Mandatory)"
 }

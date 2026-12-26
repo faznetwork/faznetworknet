@@ -293,9 +293,11 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v13 & smart compact Data Usage / single Pay & Renew Bill / zero customer wallet / default bn
-  assert.ok(sw.includes('faz-selfcare-shell-v13'), 'sw.js bumped to faz-selfcare-shell-v13');
-  assert.ok(view.includes('usageTotalPill') && view.includes('usagePanel7d') && view.includes('usagePanelMonthly') && view.includes('sc-usage-bars'), 'Smart compact Data Usage card with 7-day bar chart & Monthly toggle present');
+  // Service worker v14 & Billing Cycle + Today Data Usage / SSLCommerz-style Pay Portal Modal / zero TrxID form / default bn
+  assert.ok(sw.includes('faz-selfcare-shell-v14'), 'sw.js bumped to faz-selfcare-shell-v14');
+  assert.ok(view.includes('usageTotalPill') && view.includes('usagePanelCycle') && view.includes('usagePanelToday') && view.includes('sc-usage-svg-line'), 'Data Usage Billing Cycle SVG graph & Today tab present');
+  assert.ok(view.includes('payPortalModal') && view.includes('/img/mfs/bkash-logo.png') && view.includes('/img/mfs/nagad-logo.png'), 'SSLCommerz-style Pay Portal Modal with original bKash/Nagad logos present');
+  assert.ok(!view.includes('renewForm') && !view.includes('renewTrx'), 'customer-dashboard.ejs must not contain manual TrxID renewForm');
   assert.ok(!view.includes('/api/customer/wallet') && !view.includes('topupModal') && !view.includes('billingTopupPanel'), 'Customer Self-Care Wallet UI and endpoints removed');
   assert.ok(view.includes('grid-cols-3') && view.includes('qaPayBtn') && view.includes('qaOnuResetBtn') && !view.includes('qaBillingBtn') && !view.includes('qaReferBtn'), 'Quick-Action Grid tightened to 3x2 (6 icons)');
   assert.ok(view.includes('sc_restart_pppoe'), 'PPPoE session action labeled Restart PPPoE');
@@ -330,7 +332,7 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(!view.includes('!d.available'), 'customer-dashboard.ejs must not gate live speed on !d.available');
 
   // Regression: Data Usage, Refer & Earn, 2-tap confirm, Photo Avatar, Invoice PDF, 3-step OTP Top-Up, FazCareNative
-  assert.ok(view.includes('d.summary') && view.includes('d.cycle') && view.includes('d.daily') && view.includes('d.monthly'), 'loadUsage must read summary/cycle/daily/monthly');
+  assert.ok(view.includes('d.summary') && view.includes('d.cycle') && view.includes('d.daily') && view.includes('d.today'), 'loadUsage must read summary/cycle/daily/today');
   assert.ok(!view.includes('d.usage'), 'loadUsage must not read nonexistent d.usage');
   assert.ok(view.includes('totalReferrals') && view.includes('totalEarned'), 'loadReferralCard must read totalReferrals and totalEarned');
   assert.ok(!view.includes('totalReferred') && !view.includes('totalBonus'), 'loadReferralCard must not read totalReferred/totalBonus');

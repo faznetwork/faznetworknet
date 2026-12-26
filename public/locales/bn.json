@@ -1179,5 +1179,13 @@
   "sc_usage_monthly_tab": "মাসিক",
   "sc_days_short": "দিন",
   "sc_no_usage_days": "সাম্প্রতিক দৈনিক ব্যবহার নেই।",
-  "sc_no_usage_months": "এখনও কোনো মাসিক ইতিহাস নেই।"
+  "sc_no_usage_months": "এখনও কোনো মাসিক ইতিহাস নেই।",
+  "sc_usage_cycle_tab": "বিলিং সাইকেল",
+  "sc_usage_today_tab": "আজকের ব্যবহার",
+  "sc_pay_portal_title": "বিল পরিশোধ",
+  "sc_pay_portal_choose": "পেমেন্ট মাধ্যম বেছে নিন",
+  "sc_pay_portal_back": "← পেছনে",
+  "sc_pay_portal_open": "১. {provider} অ্যাপ খুলুন → Send Money",
+  "sc_pay_portal_number": "Send Money নম্বর",
+  "sc_pay_portal_ref_mandatory": "রেফারেন্স (অবশ্যই দিন)"
 }

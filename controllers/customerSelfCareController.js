@@ -429,6 +429,17 @@ async function usage(req,res){
   // FUP data cap, throttle state and rate limit are internal only. The
   // subscriber sees usage history, never the silent speed policy.
   delete data.fup;
+  const todayDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const allDaily=Array.isArray(data.daily)?data.daily:[];
+  const cycleStart=String(data.cycle?.startDate||"").slice(0,10);
+  const cycleEnd=String(data.cycle?.endDate||"").slice(0,10);
+  const todayRow=allDaily.find(row=>row.date===todayDate)||null;
+  data.daily=allDaily
+   .filter(row=>(!cycleStart||row.date>=cycleStart)&&(!cycleEnd||row.date<=cycleEnd))
+   .sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
+  data.today=todayRow
+   ?{date:todayDate,downloadBytes:String(todayRow.downloadBytes||"0"),uploadBytes:String(todayRow.uploadBytes||"0"),totalBytes:String(todayRow.totalBytes||"0")}
+   :{date:todayDate,downloadBytes:"0",uploadBytes:"0",totalBytes:"0"};
   return res.json({success:true,...data});
  }catch(e){console.error("[Customer self-care usage]",e);return res.status(503).json({success:false,message:"Unable to load usage history right now."});}
 }

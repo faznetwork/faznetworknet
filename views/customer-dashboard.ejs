@@ -120,6 +120,20 @@
   .sc-usage-mbar-track{height:5px;border-radius:9999px;background:var(--sc-muted-bg);overflow:hidden;margin-top:4px}
   .sc-usage-mbar-fill{height:100%;border-radius:9999px;background:#18181b}
   html[data-theme="dark"] .sc-usage-mbar-fill{background:#e8c87e}
+  .sc-usage-svg-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+  .sc-usage-svg-line{stroke:#18181b;fill:none;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round}
+  .sc-usage-svg-area{fill:rgba(24,24,27,.10)}
+  .sc-usage-svg-pt{fill:var(--sc-surface);stroke:#18181b;stroke-width:2;cursor:pointer}
+  .sc-usage-svg-pt.is-active{fill:#18181b;stroke:#18181b}
+  .sc-usage-svg-lbl{fill:var(--sc-subtle);font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
+  .sc-usage-svg-lbl.is-active{fill:var(--sc-text)}
+  html[data-theme="dark"] .sc-usage-svg-line{stroke:#e8c87e}
+  html[data-theme="dark"] .sc-usage-svg-area{fill:rgba(232,200,126,.14)}
+  html[data-theme="dark"] .sc-usage-svg-pt{stroke:#e8c87e}
+  html[data-theme="dark"] .sc-usage-svg-pt.is-active{fill:#e8c87e;stroke:#e8c87e}
+  .sc-mfs-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;width:100%;min-height:84px;padding:.75rem;border-radius:1rem;border:1px solid var(--sc-border-strong);background:var(--sc-surface);color:var(--sc-text);transition:border-color .15s}
+  .sc-mfs-card:hover{border-color:var(--sc-brand)}
+  .sc-mfs-logo{height:34px;max-width:112px;object-fit:contain}
   .sc-border{border-color:var(--sc-border)}
   .sc-input{
    background:var(--sc-surface);
@@ -281,6 +295,56 @@
   </div>
   <div id="errorBox" class="hidden p-4 sm:p-0"><div class="sc-card p-6 text-center text-sm font-semibold" style="color:var(--sc-danger)"></div></div>
   <div id="dashboard" class="hidden"></div>
+
+  <!-- SSLCommerz-Style Payment Portal Modal -->
+  <div id="payPortalModal" class="sc-modal-backdrop fixed inset-0 z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="payPortalTitle">
+   <div class="sc-card w-full max-w-md overflow-hidden p-0">
+    <div class="sc-header flex items-center justify-between gap-3 px-5 py-4">
+     <div class="min-w-0">
+      <p id="payPortalTitle" class="text-sm font-extrabold text-white" data-key="sc_pay_portal_title">Pay Bill</p>
+      <p id="payPortalSub" class="truncate text-[11px] text-white opacity-85">—</p>
+     </div>
+     <div class="flex items-center gap-2 shrink-0">
+      <span id="payPortalAmount" class="num-tabular rounded-full px-3 py-1 text-xs font-extrabold text-white" style="background:rgba(255,255,255,.18)">৳0</span>
+      <button id="payPortalCloseBtn" type="button" aria-label="Close" class="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold text-white" style="background:rgba(255,255,255,.18)">✕</button>
+     </div>
+    </div>
+    <div class="p-5 sm:p-6">
+     <div id="payPortalStep1" class="space-y-4">
+      <div id="payPortalPgwWrap" class="hidden space-y-2">
+       <button id="payPortalPgwBtn" type="button" class="sc-btn-primary inline-flex w-full items-center justify-center gap-2 px-4 py-3 text-sm"></button>
+       <p id="payPortalPgwStatus" class="hidden text-xs font-semibold" style="color:var(--sc-danger)"></p>
+      </div>
+      <div>
+       <p class="text-xs font-bold sc-muted mb-2.5" data-key="sc_pay_portal_choose">Choose Payment Method</p>
+       <div id="payPortalMethods" class="grid grid-cols-2 gap-3"></div>
+      </div>
+     </div>
+     <div id="payPortalStep2" class="hidden space-y-4">
+      <div class="flex items-center justify-between gap-2">
+       <button id="payPortalBackBtn" type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-key="sc_pay_portal_back">← Back</button>
+       <img id="payPortalProviderLogo" src="/img/mfs/bkash-logo.png" alt="" class="h-8 w-auto rounded bg-white px-2 py-1 object-contain border sc-border">
+      </div>
+      <ol class="space-y-2.5 text-xs">
+       <li class="sc-muted-box px-3.5 py-2.5 font-semibold sc-text"><span id="payPortalStepOpen">1. Open bKash app → Send Money</span></li>
+       <li class="sc-muted-box flex items-center justify-between gap-2 px-3.5 py-2.5">
+        <div><p class="text-[10px] font-bold uppercase tracking-wider sc-subtle" data-key="sc_pay_portal_number">Send Money Number</p><p id="payPortalNumber" class="mono text-sm font-extrabold sc-text">—</p></div>
+        <button id="payPortalCopyNumBtn" type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-key="sc_copy">Copy</button>
+       </li>
+       <li class="sc-muted-box flex items-center justify-between gap-2 px-3.5 py-2.5">
+        <span class="font-bold sc-muted" data-key="sc_receipt_amount">Amount</span>
+        <span id="payPortalStep2Amount" class="num-tabular text-sm font-extrabold sc-text">৳0</span>
+       </li>
+       <li class="sc-badge-good flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5">
+        <div><p class="text-[10px] font-bold uppercase tracking-wider" data-key="sc_pay_portal_ref_mandatory">Reference (Mandatory)</p><p id="payPortalStep2Ref" class="mono text-sm font-extrabold">—</p></div>
+        <button id="payPortalCopyRefBtn" type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-key="sc_copy">Copy</button>
+       </li>
+      </ol>
+      <p class="text-xs leading-5 sc-muted" data-key="sc_billing_auto_note">Send Money with your Reference ID — your line will auto-renew automatically within 1–2 minutes.</p>
+     </div>
+    </div>
+   </div>
+  </div>
 
   <!-- Receipt Modal -->
   <div id="receiptModal" class="sc-modal-backdrop fixed inset-0 z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Payment receipt">
@@ -489,17 +553,81 @@
    showInlineLogin();
   });
 
-  // Payment accounts & online bill payment
-  const paymentAccountList=c=>{
-   const a=c?.paymentAccounts||{},items=[["bKash","bkash"],["Nagad","nagad"],["Rocket","rocket"],["Upay","upay"]].filter(([,k])=>String(a[k]||"").trim());
-   if(!items.length)return '<p class="text-xs sc-muted">Please contact '+esc(document.body.dataset.brandName||c?.brandName||"your ISP")+' support for payment account details.</p>';
-   return '<div class="grid grid-cols-2 gap-2.5">'+items.map(([label,k])=>'<div class="sc-muted-box px-3.5 py-2.5"><p class="text-[10px] font-bold sc-subtle">'+label+' · Send Money</p><p class="mono mt-1 break-all text-sm font-extrabold sc-text">'+esc(a[k])+'</p><button type="button" class="mt-1 text-[11px] font-bold sc-brand-text hover:underline" data-copy-account="'+esc(a[k])+'">'+esc(tr("sc_copy","Copy"))+'</button></div>').join("")+'</div>';
-  };
-  const billPaymentPgwHtml=()=>{
-   if(!selfCarePgwConfig||!selfCarePgwConfig.pgw_enabled)return "";
-   const lbl=esc(selfCarePgwConfig.pgw_provider_label||"Online Gateway");
-   return '<button type="button" id="billPayPgwBtn" class="sc-btn-primary inline-flex w-full items-center justify-center gap-2 px-4 py-3 text-sm"><span>'+esc(tr("sc_pay_online_instantly","Pay Online Instantly"))+' · '+lbl+'</span></button><p id="billPayPgwStatus" class="hidden text-xs font-semibold" style="color:var(--sc-danger)"></p>';
-  };
+  // SSLCommerz-style Payment Portal Modal
+  const PAY_PORTAL_METHODS={bkash:{name:"bKash",logo:"/img/mfs/bkash-logo.png"},nagad:{name:"Nagad",logo:"/img/mfs/nagad-logo.png"}};
+  function showPayPortalStep(step){
+   $("payPortalStep1")?.classList.toggle("hidden",step!==1);
+   $("payPortalStep2")?.classList.toggle("hidden",step!==2);
+  }
+  function closePayPortalModal(){
+   const m=$("payPortalModal");
+   if(m){m.classList.add("hidden");m.classList.remove("flex");}
+   document.body.style.overflow="";
+  }
+  function openPayPortalStep2(key){
+   const c=selfCareCustomer||{};
+   const meta=PAY_PORTAL_METHODS[key];if(!meta)return;
+   const num=String(c.paymentAccounts?.[key]||"").trim()||"—";
+   const logo=$("payPortalProviderLogo");if(logo){logo.src=meta.logo;logo.alt=meta.name;}
+   const stepOpen=$("payPortalStepOpen");if(stepOpen)stepOpen.textContent=tr("sc_pay_portal_open","1. Open {provider} app → Send Money",{provider:meta.name});
+   if($("payPortalNumber"))$("payPortalNumber").textContent=num;
+   if($("payPortalStep2Amount"))$("payPortalStep2Amount").textContent=money(c.monthlyFee||0);
+   if($("payPortalStep2Ref"))$("payPortalStep2Ref").textContent=c.username||"—";
+   showPayPortalStep(2);
+  }
+  function openPayPortalModal(){
+   const c=selfCareCustomer||{};
+   if($("payPortalSub"))$("payPortalSub").textContent=(c.planName||"—")+" · ID "+(c.username||"—");
+   if($("payPortalAmount"))$("payPortalAmount").textContent=money(c.monthlyFee||0);
+   const pgwWrap=$("payPortalPgwWrap"),pgwBtn=$("payPortalPgwBtn"),pgwSt=$("payPortalPgwStatus");
+   if(pgwSt){pgwSt.classList.add("hidden");pgwSt.textContent="";}
+   if(pgwWrap&&pgwBtn){
+    if(selfCarePgwConfig&&selfCarePgwConfig.pgw_enabled){
+     const lbl=esc(selfCarePgwConfig.pgw_provider_label||"Online Gateway");
+     pgwBtn.disabled=false;
+     pgwBtn.innerHTML='<span>'+esc(tr("sc_pay_online_instantly","Pay Online Instantly"))+' · '+lbl+'</span>';
+     pgwWrap.classList.remove("hidden");
+    }else{pgwWrap.classList.add("hidden");}
+   }
+   const box=$("payPortalMethods");
+   if(box){
+    const a=c.paymentAccounts||{};
+    const items=[["bkash","bKash","/img/mfs/bkash-logo.png"],["nagad","Nagad","/img/mfs/nagad-logo.png"]].filter(([k])=>String(a[k]||"").trim());
+    box.innerHTML=items.length
+     ?items.map(([k,lbl,logo])=>'<button type="button" class="sc-mfs-card" data-pay-mfs="'+k+'"><img src="'+logo+'" alt="'+lbl+'" class="sc-mfs-logo"><span class="text-xs font-extrabold sc-text">'+lbl+'</span></button>').join("")
+     :'<p class="col-span-2 text-xs sc-muted">Please contact '+esc(document.body.dataset.brandName||c.brandName||"your ISP")+' support for payment details.</p>';
+    box.querySelectorAll("[data-pay-mfs]").forEach(btn=>btn.addEventListener("click",()=>openPayPortalStep2(btn.dataset.payMfs)));
+   }
+   showPayPortalStep(1);
+   const m=$("payPortalModal");
+   if(m){m.classList.remove("hidden");m.classList.add("flex");}
+   document.body.style.overflow="hidden";
+  }
+  $("payPortalCloseBtn")?.addEventListener("click",closePayPortalModal);
+  $("payPortalModal")?.addEventListener("click",e=>{if(e.target===$("payPortalModal"))closePayPortalModal();});
+  $("payPortalBackBtn")?.addEventListener("click",()=>showPayPortalStep(1));
+  $("payPortalCopyNumBtn")?.addEventListener("click",async()=>{
+   const btn=$("payPortalCopyNumBtn"),num=$("payPortalNumber")?.textContent.trim()||"";
+   if(!btn||!num||num==="—"||!navigator.clipboard)return;
+   try{await navigator.clipboard.writeText(num);const old=btn.textContent;btn.textContent=tr("sc_copied","Copied!");setTimeout(()=>btn.textContent=old,1400);}catch(_){}
+  });
+  $("payPortalCopyRefBtn")?.addEventListener("click",async()=>{
+   const btn=$("payPortalCopyRefBtn"),ref=$("payPortalStep2Ref")?.textContent.trim()||"";
+   if(!btn||!ref||ref==="—"||!navigator.clipboard)return;
+   try{await navigator.clipboard.writeText(ref);const old=btn.textContent;btn.textContent=tr("sc_copied","Copied!");setTimeout(()=>btn.textContent=old,1400);}catch(_){}
+  });
+  $("payPortalPgwBtn")?.addEventListener("click",async()=>{
+   const c=selfCareCustomer||{},st=$("payPortalPgwStatus"),btn=$("payPortalPgwBtn"),oldHtml=btn?btn.innerHTML:"";
+   const amt=Number(c.monthlyFee||0);
+   if(!(amt>0)){if(st){st.classList.remove("hidden");st.textContent="Monthly bill amount is not configured.";}return;}
+   if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner"></span><span>Redirecting to Gateway…</span>';}
+   try{
+    const resp=await fetch("/api/pgw/initiate",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({purpose:"bill_payment",amount:amt})});
+    const data=await resp.json().catch(()=>({}));
+    if(!resp.ok||!data.success||!data.checkout_url)throw new Error(data.message||"Unable to start online payment.");
+    window.location.href=data.checkout_url;
+   }catch(err){if(btn){btn.disabled=false;btn.innerHTML=oldHtml;}if(st){st.classList.remove("hidden");st.textContent=err.message||"Online payment could not be started.";}}
+  });
 
   // Receipt modal
   function openReceipt(data){
@@ -757,12 +885,12 @@
     move(rest[2],panels.billing);
    }else{
     // rest: 0=qaGrid, 1=liveSpeed, 2=speedTest, 3=fiberSignal, 4=accountDetails, 5=dataUsage, 6=macReset
-    //       7=monthlyBill, 8=payRenew, 9=pkgChange, 10=payHistory
-    //       11=support, 12=refer
+    //       7=monthlyBill, 8=pkgChange, 9=payHistory
+    //       10=support, 11=refer
     move(rest[0],panels.overview);move(rest[1],panels.overview);move(rest[2],panels.overview);move(rest[3],panels.overview);move(rest[4],panels.overview);move(rest[5],panels.overview);move(rest[6],panels.overview);
-    move(rest[7],panels.billing);move(rest[8],panels.billing);move(rest[9],panels.billing);move(rest[10],panels.billing);
-    move(rest[11],panels.support);
-    move(rest[12],panels.refer);
+    move(rest[7],panels.billing);move(rest[8],panels.billing);move(rest[9],panels.billing);
+    move(rest[10],panels.support);
+    move(rest[11],panels.refer);
    }
    dash.innerHTML="";
    dash.appendChild(hero);
@@ -788,66 +916,86 @@
    finally{if(b){b.disabled=false;b.textContent=idleText;}}
   }
 
-  // Smart Compact Data Usage Card (reads d.summary, d.cycle, d.monthly, d.daily)
+  // Data Usage Card: Billing Cycle (date-by-date SVG graph) + Today
   async function loadUsage(){
    const body=$("usageBody"),pillEl=$("usageTotalPill");if(!body)return;
    try{
     const r=await fetch("/api/customer/usage",{headers:{Accept:"application/json"},credentials:"same-origin"});
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.success)throw new Error(d.message||tr("sc_usage_unavailable","Usage is temporarily unavailable."));
-    const cycle=d.cycle||{},summary=d.summary||{},monthly=Array.isArray(d.monthly)?d.monthly.slice(0,6):[],daily=Array.isArray(d.daily)?d.daily:[];
+    const cycle=d.cycle||{},summary=d.summary||{},daily=Array.isArray(d.daily)?d.daily:[],todayData=d.today||{};
     const dlBytes=Math.max(0,Number(summary.downloadBytes||0)),ulBytes=Math.max(0,Number(summary.uploadBytes||0));
     const totalBytes=Math.max(0,Number(summary.totalBytes||(dlBytes+ulBytes)));
     if(pillEl)pillEl.textContent=bytes(totalBytes);
     const dlPct=totalBytes>0?Math.max(4,Math.min(96,Math.round((dlBytes/totalBytes)*100))):0;
     const ulPct=totalBytes>0?(100-dlPct):0;
-    const days=[...daily.slice(0,7)].sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
+    const days=[...daily].sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
     const maxDay=days.reduce((m,x)=>Math.max(m,Number(x.totalBytes||0)),0)||1;
-    const maxMonth=monthly.reduce((m,x)=>Math.max(m,Number(x.totalBytes||0)),0)||1;
     const dayReadout=x=>x?(esc(date(x.date))+' · <strong class="num-tabular sc-text">'+esc(bytes(x.totalBytes||0))+'</strong> <span class="sc-subtle">('+esc(bytes(x.downloadBytes||0))+' '+esc(tr("sc_down_short","down"))+' / '+esc(bytes(x.uploadBytes||0))+' '+esc(tr("sc_up_short","up"))+')</span>'):'—';
     const activeIdx=days.length?days.length-1:-1;
-    const barsHtml=days.length
-     ?'<p id="usageDayReadout" class="text-[11px] font-semibold sc-muted truncate">'+dayReadout(days[activeIdx])+'</p>'
-      +'<div class="sc-usage-bars" role="group" aria-label="'+esc(tr("sc_usage_7days","7 Days"))+'">'
-      +days.map((x,idx)=>{
-       const hPct=Math.max(8,Math.round((Number(x.totalBytes||0)/maxDay)*100));
-       const dd=String(x.date||"").slice(8,10)||String(idx+1);
-       return '<button type="button" class="sc-usage-bar-col'+(idx===activeIdx?' is-active':'')+'" data-usage-day="'+idx+'" aria-pressed="'+(idx===activeIdx?'true':'false')+'">'
-        +'<span class="sc-usage-bar-track"><span class="sc-usage-bar-fill" style="height:'+hPct+'%"></span></span>'
-        +'<span class="sc-usage-bar-lbl">'+esc(dd)+'</span></button>';
-      }).join("")+'</div>'
-     :'<p class="py-3 text-xs sc-muted">'+esc(tr("sc_no_usage_days","No recent daily usage."))+'</p>';
-    const monthlyHtml=monthly.length
-     ?'<div class="space-y-2.5">'+monthly.map(m=>{
-       const wPct=Math.max(4,Math.round((Number(m.totalBytes||0)/maxMonth)*100));
-       return '<div><div class="flex items-center justify-between gap-2 text-xs"><span class="font-bold sc-text">'+esc(m.month)+'</span><span class="num-tabular font-bold sc-text">'+esc(bytes(m.totalBytes||0))+' <span class="font-medium sc-subtle">('+esc(bytes(m.downloadBytes||0))+' / '+esc(bytes(m.uploadBytes||0))+')</span></span></div>'
-        +'<div class="sc-usage-mbar-track"><div class="sc-usage-mbar-fill" style="width:'+wPct+'%"></div></div></div>';
-      }).join("")+'</div>'
-     :'<p class="py-3 text-xs sc-muted">'+esc(tr("sc_no_usage_months","No monthly history yet."))+'</p>';
-    body.innerHTML='<div class="grid grid-cols-2 gap-3 pt-2 border-t sc-border">'
+    let graphHtml='<p class="py-3 text-xs sc-muted">'+esc(tr("sc_no_usage_days","No recent daily usage."))+'</p>';
+    if(days.length){
+     const padX=16,stepX=days.length>1?34:0,svgW=Math.max(300,padX*2+(days.length-1)*stepX),svgH=112,plotTop=12,plotBot=86,plotH=plotBot-plotTop;
+     const pts=days.map((x,i)=>{
+      const cx=days.length===1?Math.round(svgW/2):(padX+i*stepX);
+      const cy=Math.round(plotBot-(Number(x.totalBytes||0)/maxDay)*plotH);
+      return {x,i,cx,cy};
+     });
+     const polyPts=pts.map(p=>p.cx+","+p.cy).join(" ");
+     const areaPts=pts[0].cx+","+plotBot+" "+polyPts+" "+pts[pts.length-1].cx+","+plotBot;
+     const labelStep=days.length>12?2:1;
+     graphHtml='<p id="usageDayReadout" class="text-[11px] font-semibold sc-muted truncate mb-1.5">'+dayReadout(days[activeIdx])+'</p>'
+      +'<div class="sc-usage-svg-wrap"><svg viewBox="0 0 '+svgW+' '+svgH+'" width="'+svgW+'" height="'+svgH+'" class="block" role="img" aria-label="'+esc(tr("sc_usage_cycle_tab","Billing Cycle"))+'">'
+      +(pts.length>1?'<polygon points="'+areaPts+'" class="sc-usage-svg-area"></polygon><polyline points="'+polyPts+'" class="sc-usage-svg-line"></polyline>':'')
+      +pts.map(p=>{
+       const act=p.i===activeIdx;
+       const dd=String(p.x.date||"").slice(8,10)||String(p.i+1);
+       const showLbl=act||(p.i%labelStep===0);
+       return '<g data-usage-day="'+p.i+'" tabindex="0" role="button" aria-pressed="'+(act?'true':'false')+'">'
+        +'<rect x="'+(p.cx-14)+'" y="0" width="28" height="'+svgH+'" fill="transparent"></rect>'
+        +'<circle cx="'+p.cx+'" cy="'+p.cy+'" r="'+(act?4.5:3.2)+'" class="sc-usage-svg-pt'+(act?' is-active':'')+'"></circle>'
+        +(showLbl?'<text x="'+p.cx+'" y="104" text-anchor="middle" class="sc-usage-svg-lbl'+(act?' is-active':'')+'">'+esc(dd)+'</text>':'')
+        +'</g>';
+      }).join("")
+      +'</svg></div>';
+    }
+    const tDl=Math.max(0,Number(todayData.downloadBytes||0)),tUl=Math.max(0,Number(todayData.uploadBytes||0)),tTot=Math.max(0,Number(todayData.totalBytes||(tDl+tUl)));
+    const tDlPct=tTot>0?Math.max(4,Math.min(96,Math.round((tDl/tTot)*100))):0,tUlPct=tTot>0?(100-tDlPct):0;
+    const todayHtml='<div class="flex items-center justify-between gap-2 text-xs mb-2"><span class="font-bold sc-muted">'+(todayData.date?esc(date(todayData.date)):'—')+'</span><span class="num-tabular font-extrabold sc-text">'+esc(tr("sc_total","Total"))+': '+esc(bytes(tTot))+'</span></div>'
+     +'<div class="grid grid-cols-2 gap-3">'
+     +'<div><p class="flex items-center text-[11px] font-bold uppercase tracking-wider sc-subtle"><span class="sc-usage-dot-dl inline-block h-2 w-2 rounded-full mr-1.5"></span>'+esc(tr("sc_download","Download"))+'</p><p class="num-tabular whitespace-nowrap mt-0.5 text-base font-extrabold sc-text">'+esc(bytes(tDl))+'</p></div>'
+     +'<div class="text-right"><p class="inline-flex items-center text-[11px] font-bold uppercase tracking-wider sc-subtle"><span class="sc-usage-dot-ul inline-block h-2 w-2 rounded-full mr-1.5"></span>'+esc(tr("sc_upload","Upload"))+'</p><p class="num-tabular whitespace-nowrap mt-0.5 text-base font-extrabold sc-text">'+esc(bytes(tUl))+'</p></div>'
+     +'</div>'
+     +'<div class="sc-usage-split mt-2"><div class="sc-usage-split-dl" style="width:'+tDlPct+'%"></div><div class="sc-usage-split-ul" style="width:'+tUlPct+'%"></div></div>';
+    body.innerHTML='<div class="sc-seg-wrap mb-3" role="tablist">'
+     +'<button type="button" id="usageSegCycle" class="sc-seg-btn is-active" data-usage-tab="cycle">'+esc(tr("sc_usage_cycle_tab","Billing Cycle"))+'</button>'
+     +'<button type="button" id="usageSegToday" class="sc-seg-btn" data-usage-tab="today">'+esc(tr("sc_usage_today_tab","Today"))+'</button>'
+     +'</div>'
+     +'<div id="usagePanelCycle">'
+     +'<div class="grid grid-cols-2 gap-3">'
      +'<div><p class="flex items-center text-[11px] font-bold uppercase tracking-wider sc-subtle"><span class="sc-usage-dot-dl inline-block h-2 w-2 rounded-full mr-1.5"></span>'+esc(tr("sc_download","Download"))+'</p><p class="num-tabular whitespace-nowrap mt-0.5 text-base font-extrabold sc-text">'+esc(bytes(dlBytes))+'</p></div>'
      +'<div class="text-right"><p class="inline-flex items-center text-[11px] font-bold uppercase tracking-wider sc-subtle"><span class="sc-usage-dot-ul inline-block h-2 w-2 rounded-full mr-1.5"></span>'+esc(tr("sc_upload","Upload"))+'</p><p class="num-tabular whitespace-nowrap mt-0.5 text-base font-extrabold sc-text">'+esc(bytes(ulBytes))+'</p></div>'
      +'</div>'
      +'<div class="sc-usage-split mt-2"><div class="sc-usage-split-dl" style="width:'+dlPct+'%"></div><div class="sc-usage-split-ul" style="width:'+ulPct+'%"></div></div>'
-     +'<p class="mt-2 text-[11px] font-semibold sc-subtle">'+esc(cycle.startDate?date(cycle.startDate):"—")+' – '+esc(cycle.endDate?date(cycle.endDate):"—")+' · '+Number(summary.recordedDays||0)+' '+esc(tr("sc_days_short","days"))+'</p>'
-     +'<div class="sc-seg-wrap mt-3" role="tablist">'
-     +'<button type="button" id="usageSeg7d" class="sc-seg-btn is-active" data-usage-tab="7d">'+esc(tr("sc_usage_7days","7 Days"))+'</button>'
-     +'<button type="button" id="usageSegMonthly" class="sc-seg-btn" data-usage-tab="monthly">'+esc(tr("sc_usage_monthly_tab","Monthly"))+'</button>'
+     +'<p class="mt-2 mb-2 text-[11px] font-semibold sc-subtle">'+esc(cycle.startDate?date(cycle.startDate):"—")+' – '+esc(cycle.endDate?date(cycle.endDate):"—")+' · '+Number(summary.recordedDays||0)+' '+esc(tr("sc_days_short","days"))+'</p>'
+     +graphHtml
      +'</div>'
-     +'<div id="usagePanel7d" class="mt-3">'+barsHtml+'</div>'
-     +'<div id="usagePanelMonthly" class="mt-3 hidden">'+monthlyHtml+'</div>';
+     +'<div id="usagePanelToday" class="hidden">'+todayHtml+'</div>';
     body.querySelectorAll("[data-usage-tab]").forEach(btn=>btn.addEventListener("click",()=>{
      const tab=btn.dataset.usageTab;
      body.querySelectorAll("[data-usage-tab]").forEach(b=>b.classList.toggle("is-active",b.dataset.usageTab===tab));
-     $("usagePanel7d")?.classList.toggle("hidden",tab!=="7d");
-     $("usagePanelMonthly")?.classList.toggle("hidden",tab!=="monthly");
+     $("usagePanelCycle")?.classList.toggle("hidden",tab!=="cycle");
+     $("usagePanelToday")?.classList.toggle("hidden",tab!=="today");
     }));
-    body.querySelectorAll("[data-usage-day]").forEach(col=>col.addEventListener("click",()=>{
-     const i=Number(col.dataset.usageDay);
-     body.querySelectorAll("[data-usage-day]").forEach(c=>{
-      const on=Number(c.dataset.usageDay)===i;
-      c.classList.toggle("is-active",on);
-      c.setAttribute("aria-pressed",String(on));
+    body.querySelectorAll("[data-usage-day]").forEach(ptEl=>ptEl.addEventListener("click",()=>{
+     const i=Number(ptEl.dataset.usageDay);
+     body.querySelectorAll("[data-usage-day]").forEach(g=>{
+      const on=Number(g.dataset.usageDay)===i;
+      g.setAttribute("aria-pressed",String(on));
+      const c=g.querySelector(".sc-usage-svg-pt");
+      if(c){c.classList.toggle("is-active",on);c.setAttribute("r",on?"4.5":"3.2");}
+      const l=g.querySelector(".sc-usage-svg-lbl");
+      if(l)l.classList.toggle("is-active",on);
      });
      const ro=$("usageDayReadout");
      if(ro&&days[i])ro.innerHTML=dayReadout(days[i]);
@@ -1014,37 +1162,30 @@
       +'<div id="macResetPendingPanel" class="mt-3 hidden"><div id="macResetPendingNote" class="sc-badge-warn rounded-xl p-3"></div></div>'
       +'<div id="macResetHistoryList" class="mt-4 space-y-2">'+macResetHistoryHtml(selfCareMacResetRequests)+'</div></section>';
 
-     // 7: Billing Card 1 — Monthly Bill Summary + Invoice PDF
-     html+='<section class="sc-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">'
+     // 7: Billing Card 1 — Monthly Bill Summary + Pay Portal + Invoice PDF
+     html+='<section class="sc-card p-4 sm:p-5 space-y-3">'
+      +'<div class="flex items-start justify-between gap-3">'
       +'<div><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_billing_monthly_bill","Monthly Bill"))+'</p>'
-      +'<p class="num-tabular mt-1 text-2xl font-extrabold sc-text">'+money(c.monthlyFee||0)+'</p></div>'
+      +'<p class="num-tabular mt-1 text-2xl font-extrabold sc-text">'+money(c.monthlyFee||0)+'</p>'
+      +'<p class="mt-1 text-xs font-semibold sc-muted">'+esc(tr("sc_expires_prefix","Expires"))+' '+esc(date(c.expiryDate))+'</p></div>'
+      +'<button id="billingPayPortalBtn" type="button" class="sc-btn-primary shrink-0 rounded-full px-4 py-2 text-xs font-extrabold">'+esc(tr("sc_pay_prefix","Pay"))+' '+money(c.monthlyFee||0)+'</button>'
+      +'</div>'
+      +'<div class="border-t pt-3 sc-border flex flex-wrap items-center gap-2">'
       +'<a href="/api/customer/invoice/pdf" target="_blank" rel="noopener" class="sc-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs no-underline">'+icon("receipt","h-4 w-4")+'<span data-key="sc_download_invoice_pdf">'+esc(tr("sc_download_invoice_pdf","Download Invoice PDF"))+'</span></a>'
-      +'</section>';
+      +'</div></section>';
 
-     // 8: Billing Card 2 — Single Pay & Renew Bill Card
-     html+='<section class="sc-card p-5 space-y-3.5">'
-      +'<div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-base font-extrabold sc-text">'+esc(tr("sc_billing_pay_renew_card","Pay & Renew Bill"))+'</h2></div>'
-      +'<p class="text-xs leading-5 sc-muted">'+esc(tr("sc_billing_auto_note","Send Money with your Reference ID — your line auto-renews in 1–2 minutes (no TrxID needed)."))+'</p>'
-      +'<div class="sc-badge-good flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5"><div><p class="text-[10px] font-bold uppercase tracking-wider">'+esc(tr("sc_billing_reference_label","Your Reference ID"))+'</p><p class="mono text-sm font-extrabold">'+esc(c.username)+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-copy="'+esc(c.username)+'">'+esc(tr("sc_copy","Copy"))+'</button></div>'
-      +paymentAccountList(c)
-      +billPaymentPgwHtml()
-      +'<details class="border-t pt-3 sc-border">'
-      +'<summary class="cursor-pointer text-xs font-bold sc-brand-text">'+esc(tr("sc_billing_trx_toggle","Didn't auto-renew after 5 min? Verify with TrxID"))+'</summary>'
-      +'<form id="renewForm" class="mt-3 flex flex-col gap-2.5 sm:flex-row"><input id="renewTrx" required class="sc-input mono flex-1 px-3 py-2 text-sm" placeholder="'+esc(tr("sc_trx_placeholder","Enter your payment TrxID"))+'"><button id="renewBtn" type="submit" class="sc-btn-primary px-5 py-2.5 text-xs">'+esc(tr("sc_verify_renew_line","Verify & Renew Line"))+'</button></form><p id="renewResult" class="mt-2 text-xs font-semibold sc-muted"></p>'
-      +'</details></section>';
-
-     // 9: Package Change
+     // 8: Package Change
      html+='<section class="sc-card p-5"><h2 class="text-base font-extrabold sc-text mb-3">'+esc(tr("sc_billing_package_change","Request Package Change"))+'</h2>'
       +'<div id="packageChangePendingBox" class="sc-badge-warn hidden rounded-xl p-3.5 mb-3"></div>'
       +'<div id="packageChangeForm" class="space-y-3"><div id="packageOptions" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2"></div><textarea id="packageChangeNote" rows="2" class="sc-input w-full px-3 py-2 text-sm" placeholder="'+esc(tr("sc_optional_note","Optional note"))+'"></textarea><button id="packageChangeSubmitBtn" type="button" class="sc-btn-secondary px-4 py-2 text-xs">'+esc(tr("sc_billing_package_submit","Submit Package Request"))+'</button><p id="packageChangeStatus" class="text-xs sc-muted"></p></div>'
       +'<div id="packageChangeHistoryList" class="mt-4 space-y-2">'+packageChangeHistoryHtml(selfCarePackageRequests)+'</div></section>';
 
-     // 10: Payment History
+     // 9: Payment History
      html+='<section class="sc-card p-5"><h2 class="text-base font-extrabold sc-text mb-2">'+esc(tr("sc_billing_payment_history","Payment History"))+'</h2><div>'
       +(selfCarePayments.length?selfCarePayments.map((p,idx)=>'<div class="sc-kv-row"><div><p class="num-tabular text-sm font-bold sc-text">'+money(p.amount)+'</p><p class="mono text-[11px] sc-subtle">'+esc(p.trx_id||"—")+' · '+esc(date(p.created_at))+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-payment-receipt="'+idx+'">'+esc(tr("sc_view_receipt","Receipt"))+'</button></div>').join(""):'<p class="text-sm sc-muted">'+esc(tr("sc_no_payments","No payments yet."))+'</p>')
       +'</div></section>';
 
-     // 11: Support Tab
+     // 10: Support Tab
      html+='<div class="space-y-4">'
       +'<section class="sc-card p-5 sm:p-6">'
       +'<div><span class="sc-badge-good inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold">'+esc(supportTitle)+'</span><h2 class="mt-2.5 text-lg font-extrabold sc-text">'+esc(tr("sc_support_6digit_title","6-Digit Remote Router Support"))+'</h2><p class="mt-1 text-xs leading-5 sc-muted">'+esc(tr("sc_support_6digit_sub","Get fast help from our engineers without sharing your router password."))+'</p></div>'
@@ -1082,8 +1223,9 @@
      loadOnuCard();
      loadReferralCard();
      syncLiveSpeedPolling();
-     $("heroPayJumpBtn")?.addEventListener("click",()=>switchDashboardTab("billing"));
-     $("qaPayBtn")?.addEventListener("click",()=>switchDashboardTab("billing"));
+     $("heroPayJumpBtn")?.addEventListener("click",openPayPortalModal);
+     $("qaPayBtn")?.addEventListener("click",openPayPortalModal);
+     $("billingPayPortalBtn")?.addEventListener("click",openPayPortalModal);
      $("qaSupportBtn")?.addEventListener("click",()=>switchDashboardTab("support"));
      $("qaSpeedBtn")?.addEventListener("click",()=>{
       const card=$("speedTestCard");
@@ -1116,19 +1258,6 @@
        if(st)st.textContent=pd.message||tr("sc_pppoe_refresh_ok","PPPoE connection refreshed.");
       }catch(err){if(st)st.textContent=err?.message||"Refresh failed";}
       finally{pppBtn.disabled=false;pppBtn.textContent=tr("sc_restart_pppoe","Restart PPPoE");}
-     });
-     $("renewForm")?.addEventListener("submit",async e=>{e.preventDefault();await submitPayment("/api/customer/renew",{trxId:$("renewTrx").value.trim()},"renewResult","renewBtn",tr("sc_verify_renew_line","Verify & Renew Line"));});
-     $("billPayPgwBtn")?.addEventListener("click",async()=>{
-      const st=$("billPayPgwStatus"),btn=$("billPayPgwBtn"),oldHtml=btn?btn.innerHTML:"";
-      const amt=Number(c.monthlyFee||0);
-      if(!(amt>0)){if(st){st.classList.remove("hidden");st.textContent="Monthly bill amount is not configured.";}return;}
-      if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner"></span><span>Redirecting to Gateway…</span>';}
-      try{
-       const resp=await fetch("/api/pgw/initiate",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({purpose:"bill_payment",amount:amt})});
-       const data=await resp.json().catch(()=>({}));
-       if(!resp.ok||!data.success||!data.checkout_url)throw new Error(data.message||"Unable to start online payment.");
-       window.location.href=data.checkout_url;
-      }catch(err){if(btn){btn.disabled=false;btn.innerHTML=oldHtml;}if(st){st.classList.remove("hidden");st.textContent=err.message||"Online payment could not be started.";}}
      });
      document.querySelectorAll("[data-ticket-category]").forEach(chip=>chip.addEventListener("click",()=>{
       selectedTicketCategory=chip.dataset.ticketCategory;
