@@ -266,7 +266,6 @@ function proxyToUpstream(req, res, entry, publicHost, { transport, ttlMs } = {})
     ...(proto === "https"
       ? {
           rejectUnauthorized: false,
-          servername: entry.targetIp,
           ciphers: "DEFAULT@SECLEVEL=0",
           secureOptions: crypto.constants.SSL_OP_LEGACY_SERVER_CONNECT
         }
