@@ -462,23 +462,6 @@
     }
   }
 
-  function openRouterUrlNoReferrer(url, preOpenedWin) {
-    var safeUrl = String(url || "");
-    if (!/^(?:https?:\/\/|\/)/i.test(safeUrl)) return;
-    if (preOpenedWin && !preOpenedWin.closed) {
-      try {
-        var doc = preOpenedWin.document;
-        doc.open();
-        doc.write('<!doctype html><html><head><meta name="referrer" content="no-referrer"></head><body><script>location.replace(' + JSON.stringify(safeUrl) + ');</script></body></html>');
-        doc.close();
-        return;
-      } catch (_) {}
-      preOpenedWin.location.href = safeUrl;
-      return;
-    }
-    window.open(safeUrl, "_blank", "noopener,noreferrer");
-  }
-
   accessBtn.addEventListener("click", async function () {
     if (accessBtn.disabled) return;
     // Open the tab synchronously (popup blockers), then resolve live IP +
@@ -489,14 +472,11 @@
     accessBtn.title = t("router_remote_detecting", "Detecting router port…");
     try {
       var target = await api(base + "/access", { method: "POST", body: "{}" });
-      var openUrl = target.dnatUrl || target.proxyUrl;
-      if (openUrl) {
-        openRouterUrlNoReferrer(openUrl, win);
-      } else {
-        if (win) win.close();
-        var proxyMsg = target.proxyError || "Secure router proxy is unavailable for this router.";
-        showToast(proxyMsg, "danger");
-        accessBtn.title = proxyMsg;
+      if (target.directUrl) {
+        if (win) win.location.href = target.directUrl;
+        else window.open(target.directUrl, "_blank", "noopener,noreferrer");
+      } else if (win) {
+        win.close();
       }
       await load();
     } catch (e) {

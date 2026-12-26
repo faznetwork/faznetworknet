@@ -6,8 +6,6 @@
 
 const db = require("../db");
 const service = require("../services/routerRemoteService");
-const proxyService = require("../services/routerRemoteProxyService");
-const dnatService = require("../services/routerVpsDnatService");
 const { audit } = require("../services/auditService");
 
 const { requestTenantId: tenantIdOf } = require('../utils/customerIdentity');
@@ -63,56 +61,12 @@ exports.accessRouter = async (req, res) => {
         after: { port: target.port, protocol: target.protocol, method: target.method }
       });
     }
-    let proxyUrl = null;
-    let proxyError = null;
-    try {
-      const proxySession = proxyService.createProxySession({
-        tenantId: tenantIdOf(req),
-        customerId: target.customer.id,
-        targetIp: target.liveIp,
-        targetPort: target.port,
-        protocol: target.protocol,
-        createdBy: req.session?.adminUser || req.session?.userId || null
-      });
-      proxyUrl = `/admin/router-proxy/${proxySession.token}/`;
-    } catch (err) {
-      proxyUrl = null;
-      proxyError = err?.message || "Proxy session unavailable";
-      console.error("[RouterProxy] createProxySession failed:", proxyError);
-    }
-    let dnatUrl = null;
-    let dnatExpiresAt = null;
-    let dnatPort = null;
-    if (
-      dnatService.isEnabled() &&
-      dnatService.isAllowedCustomerSubnet(target.liveIp) &&
-      dnatService.ALLOWED_TARGET_PORTS.has(Number(target.port))
-    ) {
-      try {
-        const dnat = await dnatService.createOrReuseForward({
-          tenantId: tenantIdOf(req),
-          customerId: target.customer.id,
-          targetIp: target.liveIp,
-          targetPort: target.port
-        });
-        dnatUrl = dnat.dnatUrl;
-        dnatExpiresAt = dnat.expiresAt;
-        dnatPort = dnat.publicPort;
-      } catch (err) {
-        console.error("[RouterDnat] createOrReuseForward failed:", err?.message || err);
-      }
-    }
     return res.json({
       success: true,
       online: true,
       liveIp: target.liveIp,
       liveIpSource: target.liveIpSource,
       directUrl: target.directUrl,
-      dnatUrl,
-      dnatExpiresAt,
-      dnatPort,
-      proxyUrl,
-      proxyError,
       port: target.port,
       protocol: target.protocol,
       portSource: target.portSource,
@@ -195,33 +149,4 @@ exports.updateRouterPublicSettings = async (req, res) => {
     });
     return res.json({ success: true, router: saved });
   } catch (error) { return sendError(res, error); }
-};
-
-exports.handleProxyRequest = async (req, res) => {
-  const startedAt = Date.now();
-  const token = String(req.params.token || "").trim();
-  const tokShort = token.slice(0, 6);
-  try {
-    const tenantId = tenantIdOf(req);
-    const session = proxyService.getProxySession(token, tenantId);
-    if (!session) {
-      console.warn("[RouterProxy]", req.method, tokShort, "-> 404 session_not_found");
-      return res.status(404).send("Router proxy session expired or not found.");
-    }
-    const prefix = `/admin/router-proxy/${token}`;
-    const rawUrl = String(req.originalUrl || "/");
-    let forwardPath = "/";
-    if (rawUrl.startsWith(prefix)) {
-      forwardPath = rawUrl.slice(prefix.length) || "/";
-    } else if (req.params[0]) {
-      forwardPath = "/" + String(req.params[0]);
-    }
-    if (!forwardPath.startsWith("/")) forwardPath = "/" + forwardPath;
-    await proxyService.proxyHttpRequest(req, res, session, forwardPath);
-    console.info("[RouterProxy]", req.method, tokShort, `${session.targetIp}:${session.targetPort}`, forwardPath, "->", res.statusCode || 200, `${Date.now() - startedAt}ms`);
-    return undefined;
-  } catch (error) {
-    console.warn("[RouterProxy]", req.method, tokShort, "-> error:", error?.message || error, `${Date.now() - startedAt}ms`);
-    return sendError(res, error);
-  }
 };

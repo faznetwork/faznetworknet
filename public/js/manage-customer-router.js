@@ -39,62 +39,6 @@
     return [c.phone, c.package, c.mac, c.liveIp,
       c.port ? (c.protocol || "http") + ":" + c.port : null].filter(Boolean).join(" · ");
   }
-  function openRouterUrlNoReferrer(url, preOpenedWin) {
-    var safeUrl = String(url || "");
-    if (!/^(?:https?:\/\/|\/)/i.test(safeUrl)) return;
-    if (preOpenedWin && !preOpenedWin.closed) {
-      try {
-        var doc = preOpenedWin.document;
-        doc.open();
-        doc.write('<!doctype html><html><head><meta name="referrer" content="no-referrer"></head><body><script>location.replace(' + JSON.stringify(safeUrl) + ');</script></body></html>');
-        doc.close();
-        return;
-      } catch (_) {}
-      preOpenedWin.location.href = safeUrl;
-      return;
-    }
-    window.open(safeUrl, "_blank", "noopener,noreferrer");
-  }
-  async function openRemote(c, btn) {
-    var run = async function () {
-      var win = window.open("about:blank", "_blank"); if (win) win.opener = null;
-      try {
-        var target = await api("/api/customers/" + encodeURIComponent(c.id) + "/router-remote/access",
-          { method: "POST", body: "{}" });
-        var openUrl = target.dnatUrl || target.proxyUrl;
-        if (openUrl && win) {
-          openRouterUrlNoReferrer(openUrl, win);
-          var notice = document.getElementById("mcrDirect");
-          notice.replaceChildren();
-          notice.append((target.dnatUrl ? "Opening direct encrypted/tunneled forward " : "Opening secure HTTPS proxy for ") +
-            (target.liveIp || "router") + ":" + (target.port || "") + ".");
-          if (target.directUrl) {
-            notice.append(" ");
-            var lan = document.createElement("a");
-            lan.href = target.directUrl;
-            lan.target = "_blank";
-            lan.rel = "noopener noreferrer";
-            lan.referrerPolicy = "no-referrer";
-            lan.className = "small ms-1";
-            lan.textContent = "LAN direct (" + target.directUrl + ")";
-            notice.appendChild(lan);
-          }
-        } else if (openUrl) {
-          openRouterUrlNoReferrer(openUrl, null);
-        } else {
-          if (win) win.close();
-          document.getElementById("mcrDirect").textContent =
-            target.proxyError || "Secure router proxy is unavailable for this router.";
-        }
-      } catch (e) {
-        if (win) win.close();
-        document.getElementById("mcrDirect").textContent = e.message;
-      } finally { loadOnline(); }
-    };
-    if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: t("opening", "Opening…") });
-    if (btn) btn.disabled = true;
-    try { await run(); } finally { if (btn) btn.disabled = false; }
-  }
 
   /* Inline FAZ Care code panel: one flow for customer or guest code. */
   var codePanel = document.getElementById("mcrCodePanel");
@@ -207,20 +151,18 @@
       });
       card.appendChild(gen);
     } else {
-      var open = el("button", "btn btn-success rounded-pill px-4");
-      open.type = "button"; open.disabled = !c.online;
-      open.appendChild(el("i", "bi bi-router me-1"));
-      open.appendChild(el("span", null, t("mcr_open_router", "Open Router")));
-      if (!c.online) open.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
-      open.addEventListener("click", function () { openRemote(c, open); });
-      card.appendChild(open);
+      var directBtn = el("button", "btn btn-success rounded-pill px-4");
+      directBtn.type = "button";
+      directBtn.disabled = !c.online || !c.liveIp;
+      directBtn.appendChild(el("i", "bi bi-router me-1"));
+      directBtn.appendChild(el("span", null, "Direct IP"));
       if (c.liveIp) {
-        var directBtn = el("button", "btn btn-outline-secondary rounded-pill px-3", "Direct IP");
-        directBtn.type = "button";
         directBtn.title = "Open " + buildDirectIpUrl(c) + " directly (Office WiFi / WireGuard)";
         directBtn.addEventListener("click", function () { openDirectIp(c); });
-        card.appendChild(directBtn);
+      } else {
+        directBtn.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
       }
+      card.appendChild(directBtn);
     }
     selected.appendChild(card);
   }
@@ -428,19 +370,14 @@
     if (status === "unknown" && c.customPort) state.appendChild(el("small", "", "Saved :" + c.customPort));
     row.appendChild(state);
     var actions = el("div", "mcr-actions");
-    var disabled = status === "checking" || status === "closed";
-    var open = action(status === "checking" ? "Checking…" : "Open Router" + (disabled ? "" : " ↗"),
+    var disabled = !c.liveIp;
+    var directRowBtn = action("Direct IP ↗",
       "btn " + (status === "open" ? "mcr-open" : "btn-outline-secondary"),
-      disabled ? null : function () { openRemote(c, open); });
-    open.disabled = disabled;
-    open.setAttribute("aria-disabled", String(disabled));
-    if (status === "unknown") open.title = "Check availability on open";
-    actions.appendChild(open);
-    if (c.liveIp) {
-      var directRowBtn = action("Direct IP", "btn btn-outline-secondary", function () { openDirectIp(c); });
-      directRowBtn.title = "Open " + buildDirectIpUrl(c) + " directly (Office WiFi / WireGuard)";
-      actions.appendChild(directRowBtn);
-    }
+      disabled ? null : function () { openDirectIp(c); });
+    directRowBtn.disabled = disabled;
+    directRowBtn.setAttribute("aria-disabled", String(disabled));
+    directRowBtn.title = c.liveIp ? ("Open " + buildDirectIpUrl(c) + " directly (Office WiFi / WireGuard)") : "Customer is offline";
+    actions.appendChild(directRowBtn);
     if (status !== "checking") {
       var edit = action(status === "open" ? "" : "Set Port", "btn btn-outline-secondary", function () { setPort(c, edit); });
       if (status === "open") {
