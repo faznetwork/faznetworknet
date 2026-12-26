@@ -26,7 +26,6 @@
    }catch(_){}
   })();
  </script>
- <script src="https://cdn.tailwindcss.com"></script>
  <link rel="stylesheet" href="/css/receipt-print.css">
  <style>
   :root{
@@ -165,12 +164,35 @@
   .spinner{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:9999px;animation:spin .7s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   .sc-modal-backdrop{background:rgba(13,21,17,.65);backdrop-filter:blur(4px)}
+  /* Zero-CDN local layout utilities (Walled-Garden safe) */
+  .hidden{display:none!important}
+  .block{display:block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}
+  .flex-1{flex:1 1 0%}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.shrink-0{flex-shrink:0}
+  .items-center{align-items:center}.items-start{align-items:flex-start}.justify-between{justify-content:space-between}.justify-center{justify-content:center}
+  .grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .gap-1\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-2\.5{gap:.625rem}.gap-3{gap:.75rem}.gap-3\.5{gap:.875rem}.gap-4{gap:1rem}
+  .space-y-2>:not(:first-child){margin-top:.5rem}.space-y-2\.5>:not(:first-child){margin-top:.625rem}.space-y-3>:not(:first-child){margin-top:.75rem}.space-y-4>:not(:first-child){margin-top:1rem}.space-y-5>:not(:first-child){margin-top:1.25rem}
+  .relative{position:relative}.fixed{position:fixed}.sticky{position:sticky}.inset-0{inset:0}.top-0{top:0}.bottom-0{bottom:0}.left-0{left:0}.right-0{right:0}.z-30{z-index:30}.z-40{z-index:40}.z-50{z-index:50}
+  .min-h-screen{min-height:100vh}.min-w-0{min-width:0}.w-full{width:100%}.w-auto{width:auto}.h-full{height:100%}
+  .w-1\.5{width:.375rem}.h-1\.5{height:.375rem}.w-4{width:1rem}.h-4{height:1rem}.w-5{width:1.25rem}.h-5{height:1.25rem}.w-6{width:1.5rem}.h-6{height:1.5rem}.w-8{width:2rem}.h-8{height:2rem}.w-9{width:2.25rem}.h-9{height:2.25rem}.h-10{height:2.5rem}.w-14{width:3.5rem}.h-14{height:3.5rem}
+  .max-w-7xl{max-width:80rem}.max-w-md{max-width:28rem}.max-w-xs{max-width:20rem}.max-w-\[110px\]{max-width:110px}.max-w-\[130px\]{max-width:130px}
+  .mx-auto{margin-left:auto;margin-right:auto}.mt-0\.5{margin-top:.125rem}.mt-1{margin-top:.25rem}.mt-1\.5{margin-top:.375rem}.mt-2{margin-top:.5rem}.mt-2\.5{margin-top:.625rem}.mt-3{margin-top:.75rem}.mt-4{margin-top:1rem}.mt-5{margin-top:1.25rem}.mt-8{margin-top:2rem}.mb-1{margin-bottom:.25rem}.mb-2{margin-bottom:.5rem}.mb-2\.5{margin-bottom:.625rem}.mb-3{margin-bottom:.75rem}.mb-4{margin-bottom:1rem}.mr-1\.5{margin-right:.375rem}.mr-2{margin-right:.5rem}
+  .p-0{padding:0}.p-3{padding:.75rem}.p-3\.5{padding:.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.p-8{padding:2rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-2\.5{padding-left:.625rem;padding-right:.625rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-3\.5{padding-left:.875rem;padding-right:.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-2\.5{padding-top:.625rem;padding-bottom:.625rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.pt-4{padding-top:1rem}.pt-5{padding-top:1.25rem}.pb-28{padding-bottom:7rem}
+  .rounded{border-radius:.25rem}.rounded-lg{border-radius:.5rem}.rounded-xl{border-radius:.75rem}.rounded-2xl{border-radius:1rem}.rounded-full{border-radius:9999px}
+  .border{border-width:1px;border-style:solid;border-color:var(--sc-border)}.border-t{border-top-width:1px;border-top-style:solid;border-top-color:var(--sc-border)}.border-transparent{border-color:transparent}.first\:border-t-0:first-child{border-top-width:0}
+  .text-xs{font-size:.75rem;line-height:1rem}.text-sm{font-size:.875rem;line-height:1.25rem}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-2xl{font-size:1.5rem;line-height:2rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}
+  .font-medium{font-weight:500}.font-semibold{font-weight:600}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.uppercase{text-transform:uppercase}.tracking-tight{letter-spacing:-.025em}.tracking-wider{letter-spacing:.05em}.tracking-\[\.18em\]{letter-spacing:.18em}.tracking-\[\.35em\]{letter-spacing:.35em}.leading-5{line-height:1.25rem}.leading-6{line-height:1.5rem}
+  .text-left{text-align:left}.text-center{text-align:center}.text-right{text-align:right}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.break-all{word-break:break-all}.break-words{overflow-wrap:break-word}.whitespace-pre-wrap{white-space:pre-wrap}.no-underline,.text-decoration-none{text-decoration:none}
+  .overflow-hidden{overflow:hidden}.object-contain{object-fit:contain}.object-cover{object-fit:cover}.bg-current{background-color:currentColor}.bg-white{background-color:#fff}.bg-white\/15{background-color:rgba(255,255,255,.15)}.bg-white\/20{background-color:rgba(255,255,255,.2)}.border-white\/25{border-color:rgba(255,255,255,.25)}.text-white{color:#fff}.text-emerald-900{color:#064e3b}.opacity-80{opacity:.8}.opacity-85{opacity:.85}.opacity-90{opacity:.9}.opacity-95{opacity:.95}.backdrop-blur{backdrop-filter:blur(8px)}.transition{transition:all .15s ease}.accent-emerald-600{accent-color:#059669}
+  @media(min-width:640px){.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:pt-7{padding-top:1.75rem}.sm\:p-6{padding:1.5rem}.sm\:p-7{padding:1.75rem}.sm\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.sm\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.sm\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}.sm\:flex-row{flex-direction:row}.sm\:items-center{align-items:center}.sm\:justify-between{justify-content:space-between}.sm\:text-right{text-align:right}.sm\:text-3xl{font-size:1.875rem;line-height:2.25rem}}
+  @media(min-width:768px){.md\:flex{display:flex}.md\:hidden{display:none!important}.md\:pb-12{padding-bottom:3rem}}
+  @media(min-width:1024px){.lg\:px-8{padding-left:2rem;padding-right:2rem}.lg\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}}
  </style>
 </head>
 <body class="min-h-screen" data-brand-name="<%= brandName %>" data-is-root="<%= isRootBrand ? '1' : '0' %>" data-support-phone="<%= brand.support_phone || '' %>" data-whatsapp="<%= brand.whatsapp_number || '' %>">
  <header class="sc-header sticky top-0 z-30">
   <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-   <a href="/portal" class="flex min-w-0 items-center gap-2.5 text-decoration-none">
+   <a href="/customer/dashboard" class="flex min-w-0 items-center gap-2.5 text-decoration-none">
     <% if (brand.logo_url) { %>
      <img src="<%= brand.logo_url %>" alt="<%= brandName %>" class="h-9 w-auto max-w-[110px] shrink-0 object-contain">
     <% } else { %>
@@ -198,6 +220,35 @@
   <div id="loading" class="sc-card p-8 text-center">
    <span class="spinner sc-accent-text"></span>
    <p class="mt-3 text-sm font-semibold sc-muted" data-key="sc_loading_account">Loading your internet account...</p>
+  </div>
+  <div id="loginCard" class="sc-card mx-auto hidden max-w-md p-5 sm:p-6">
+   <div class="mb-4">
+    <span class="sc-badge-good inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold"><%= careBrandTitle %></span>
+    <h1 class="mt-2.5 text-xl font-extrabold sc-text" data-key="sc_login_title">Sign in to Your Account</h1>
+    <p class="mt-1 text-xs leading-5 sc-muted" data-key="sc_login_sub">Enter your PPPoE username or registered phone and password.</p>
+   </div>
+   <form id="inlineLoginForm" class="space-y-3">
+    <div>
+     <label for="inlineLoginId" class="block text-xs font-bold sc-muted" data-key="sc_login_identifier_label">Username or Phone</label>
+     <input id="inlineLoginId" required autocomplete="username" maxlength="120" class="sc-input mt-1 w-full px-3.5 py-2.5 text-sm" placeholder="Username or 01XXXXXXXXX">
+    </div>
+    <div>
+     <label for="inlineLoginPass" class="block text-xs font-bold sc-muted" data-key="sc_login_password_label">Password</label>
+     <input id="inlineLoginPass" required type="password" autocomplete="current-password" class="sc-input mt-1 w-full px-3.5 py-2.5 text-sm" placeholder="Your password">
+    </div>
+    <div id="inlineLoginTenantWrap" class="hidden">
+     <label for="inlineLoginTenant" class="block text-xs font-bold sc-muted">Select ISP</label>
+     <select id="inlineLoginTenant" class="sc-input mt-1 w-full px-3.5 py-2.5 text-sm"></select>
+    </div>
+    <p id="inlineLoginError" role="alert" class="hidden text-xs font-semibold" style="color:var(--sc-danger)"></p>
+    <button id="inlineLoginBtn" type="submit" class="sc-btn-primary w-full px-4 py-3 text-sm" data-key="sc_login_submit">Sign In</button>
+   </form>
+   <div class="mt-4 border-t pt-4 sc-border space-y-2.5">
+    <button id="loginSupportCodeBtn" type="button" class="sc-btn-secondary inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 text-xs">
+     <span data-key="sc_support_open_native">Open 6-Digit Support Code</span>
+    </button>
+    <div id="loginSupportNotice" class="hidden rounded-xl p-3 text-xs font-semibold sc-badge-warn"></div>
+   </div>
   </div>
   <div id="errorBox" class="sc-card hidden p-6 text-center text-sm font-semibold" style="color:var(--sc-danger)"></div>
   <div id="dashboard" class="hidden space-y-5"></div>
@@ -421,10 +472,56 @@
    try{localStorage.setItem("faz-theme",next);}catch(_){}
   });
 
-  // Logout
+  function showInlineLogin(){
+   if(liveSpeedTimer){clearInterval(liveSpeedTimer);liveSpeedTimer=null;}
+   selfCareCustomer=null;
+   $("loading")?.classList.add("hidden");
+   $("errorBox")?.classList.add("hidden");
+   $("dashboard")?.classList.add("hidden");
+   $("loginCard")?.classList.remove("hidden");
+   if(window.FazI18n&&typeof window.FazI18n.apply==="function")window.FazI18n.apply();
+  }
+  function openNativeOrNotice(noticeEl){
+   if(window.FazCareNative&&typeof window.FazCareNative.openRemoteSupport==="function"){
+    window.FazCareNative.openRemoteSupport();
+    return;
+   }
+   if(noticeEl){
+    noticeEl.classList.remove("hidden");
+    noticeEl.innerHTML='<p class="mb-2.5">'+esc(tr("sc_support_native_required","The 6-digit router tunnel requires the FAZ Care Android App to bridge Wi-Fi and mobile data."))+'</p>'
+     +'<a href="/downloads/faz-care.apk" class="sc-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs no-underline">'+icon("down","h-4 w-4")+'<span>'+esc(tr("sc_support_download_apk","Download FAZ Care App (Android)"))+'</span></a>';
+   }
+  }
+  $("loginSupportCodeBtn")?.addEventListener("click",()=>openNativeOrNotice($("loginSupportNotice")));
+  $("inlineLoginForm")?.addEventListener("submit",async e=>{
+   e.preventDefault();
+   const btn=$("inlineLoginBtn"),err=$("inlineLoginError"),idEl=$("inlineLoginId"),pwEl=$("inlineLoginPass"),tSel=$("inlineLoginTenant"),tWrap=$("inlineLoginTenantWrap");
+   if(err)err.classList.add("hidden");
+   if(btn){btn.disabled=true;btn.textContent=tr("sc_login_verifying","Signing in...");}
+   try{
+    const payload={type:"pppoe",identifier:(idEl?.value||"").trim(),password:pwEl?.value||""};
+    if(tWrap&&!tWrap.classList.contains("hidden")&&tSel?.value)payload.tenant_id=Number(tSel.value);
+    const r=await fetch("/api/customer/login",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify(payload)});
+    const d=await r.json().catch(()=>({}));
+    if(r.status===409&&d.requires_tenant_selection&&Array.isArray(d.tenants)&&tWrap&&tSel){
+     tSel.innerHTML=d.tenants.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join("");
+     tWrap.classList.remove("hidden");
+     throw new Error(d.message||"Please select your ISP.");
+    }
+    if(!r.ok||!d.success)throw new Error(d.message||tr("sc_login_failed","Invalid username/phone or password."));
+    $("loginCard")?.classList.add("hidden");
+    await load();
+   }catch(ex){
+    if(err){err.textContent=ex?.message||tr("sc_login_failed","Invalid username/phone or password.");err.classList.remove("hidden");}
+   }finally{
+    if(btn){btn.disabled=false;btn.textContent=tr("sc_login_submit","Sign In");}
+   }
+  });
+
+  // Logout (inline login, never /portal)
   $("logoutBtn")?.addEventListener("click",async()=>{
    try{await fetch("/api/customer/logout",{method:"POST",credentials:"same-origin"});}catch(_){}
-   window.location.href="/portal";
+   showInlineLogin();
   });
 
   // Payment accounts & 3-step WhatsApp OTP wallet top-up modal
@@ -924,7 +1021,7 @@
      if(pgwRes.ok&&pgwJson&&pgwJson.success)selfCarePgwConfig=pgwJson;
     }catch(_){}
     const r=await fetch("/api/customer/profile",{headers:{Accept:"application/json"},credentials:"same-origin",signal:controller.signal});
-    if(r.status===401){window.location.replace("/portal");return;}
+    if(r.status===401){showInlineLogin();return;}
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.success)throw new Error(d.message||tr("sc_load_error","Unable to load your account."));
     const c=d.customer||{};
@@ -1109,18 +1206,7 @@
      syncLiveSpeedPolling();
      $("heroPayJumpBtn")?.addEventListener("click",()=>switchDashboardTab("billing"));
      $("speedTestBtn")?.addEventListener("click",runSpeedTest);
-     $("openNativeSupportCodeBtn")?.addEventListener("click",()=>{
-      if(window.FazCareNative&&typeof window.FazCareNative.openRemoteSupport==="function"){
-       window.FazCareNative.openRemoteSupport();
-       return;
-      }
-      const n=$("nativeSupportNotice");
-      if(n){
-       n.classList.remove("hidden");
-       n.innerHTML='<p class="mb-2.5">'+esc(tr("sc_support_native_required","The 6-digit router tunnel requires the FAZ Care Android App to bridge Wi-Fi and mobile data."))+'</p>'
-        +'<a href="/downloads/faz-care.apk" class="sc-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs no-underline">'+icon("down","h-4 w-4")+'<span>'+esc(tr("sc_support_download_apk","Download FAZ Care App (Android)"))+'</span></a>';
-      }
-     });
+     $("openNativeSupportCodeBtn")?.addEventListener("click",()=>openNativeOrNotice($("nativeSupportNotice")));
      armTwoTap($("pppoeRefreshBtn"),tr("sc_pppoe_refresh","Refresh Connection"),async()=>{
       const btn=$("pppoeRefreshBtn"),st=$("pppoeRefreshStatus");
       if(btn)btn.disabled=true;if(st)st.textContent="Refreshing…";
@@ -1300,7 +1386,9 @@
   });
 
   (async()=>{
-   if(window.FazI18n&&window.FazI18n.ready)await window.FazI18n.ready;
+   if(window.FazI18n&&window.FazI18n.ready){
+    await Promise.race([window.FazI18n.ready,new Promise(r=>setTimeout(r,2500))]);
+   }
    load();
   })();
  })();

@@ -29,6 +29,7 @@ import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
@@ -59,6 +60,7 @@ class MainActivity : Activity() {
     private lateinit var nativeSupportContainer: ScrollView
     private lateinit var webView: WebView
     private lateinit var progressBar: ProgressBar
+    private lateinit var webLoadingOverlay: LinearLayout
     private lateinit var offlineView: LinearLayout
     private lateinit var activeTunnelBanner: TextView
     private val dashboardUrl = NetworkHelper.PANEL_BASE_URL + "/customer/dashboard"
@@ -133,6 +135,26 @@ class MainActivity : Activity() {
             layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
 
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(navy)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        topBar.addView(text("FAZ Care", 15.5f, Color.WHITE, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        topBar.addView(TextView(this).apply {
+            text = t("6-Digit Support", "৬-ডিজিট সাপোর্ট")
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            typeface = panelTypeface(true)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = rounded(Color.parseColor("#26FFFFFF"), 999, Color.parseColor("#55FFFFFF"), 1)
+            setOnClickListener { showNativeSupport() }
+        })
+        webViewContainer.addView(topBar)
+
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
@@ -152,8 +174,12 @@ class MainActivity : Activity() {
         }
         webViewContainer.addView(activeTunnelBanner)
 
-        webView = WebView(this).apply {
+        val webStage = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        }
+
+        webView = WebView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
@@ -167,6 +193,7 @@ class MainActivity : Activity() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     progressBar.progress = newProgress
                     progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                    if (newProgress >= 85) webLoadingOverlay.visibility = View.GONE
                 }
             }
             webViewClient = object : WebViewClient() {
@@ -175,6 +202,7 @@ class MainActivity : Activity() {
                     webView.visibility = View.VISIBLE
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    webLoadingOverlay.visibility = View.GONE
                     CookieManager.getInstance().flush()
                 }
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -192,6 +220,14 @@ class MainActivity : Activity() {
                 }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     if (request?.isForMainFrame == true) {
+                        webLoadingOverlay.visibility = View.GONE
+                        webView.visibility = View.GONE
+                        offlineView.visibility = View.VISIBLE
+                    }
+                }
+                override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
+                    if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 500) {
+                        webLoadingOverlay.visibility = View.GONE
                         webView.visibility = View.GONE
                         offlineView.visibility = View.VISIBLE
                     }
@@ -214,14 +250,33 @@ class MainActivity : Activity() {
                 }
             }
         }
-        webViewContainer.addView(webView)
+        webStage.addView(webView)
+
+        webLoadingOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#FAFAF9"))
+            setPadding(dp(24), dp(32), dp(24), dp(32))
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+            addView(ProgressBar(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+            })
+            addView(text(t("Loading FAZ Care…", "FAZ Care লোড হচ্ছে…"), 15f, ink, bold = true).apply {
+                gravity = Gravity.CENTER; layoutParams = lp(top = 14)
+            })
+            addView(outlinedButton(t("Open 6-Digit Support Code", "৬-ডিজিট সাপোর্ট কোড খুলুন"), primaryBlue, top = 20).apply {
+                setOnClickListener { showNativeSupport() }
+            })
+        }
+        webStage.addView(webLoadingOverlay)
 
         offlineView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#FAFAF9"))
             setPadding(dp(24), dp(32), dp(24), dp(32))
             visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
             addView(text(t("Unable to load dashboard", "ড্যাশবোর্ড লোড করা যাচ্ছে না"), 18f, ink, bold = true).apply { gravity = Gravity.CENTER })
             addView(text(t("Check your connection or open the 6-digit router support tool directly.", "ইন্টারনেট সংযোগ পরীক্ষা করুন অথবা সরাসরি ৬-ডিজিটের রাউটার সাপোর্ট খুলুন।"), 13.5f, muted).apply {
                 gravity = Gravity.CENTER; layoutParams = lp(top = 8, bottom = 18)
@@ -229,6 +284,7 @@ class MainActivity : Activity() {
             addView(primaryButton(t("Retry", "আবার চেষ্টা করুন"), top = 6).apply {
                 setOnClickListener {
                     offlineView.visibility = View.GONE
+                    webLoadingOverlay.visibility = View.VISIBLE
                     webView.visibility = View.VISIBLE
                     webView.loadUrl(dashboardUrl)
                 }
@@ -237,7 +293,8 @@ class MainActivity : Activity() {
                 setOnClickListener { showNativeSupport() }
             })
         }
-        webViewContainer.addView(offlineView)
+        webStage.addView(offlineView)
+        webViewContainer.addView(webStage)
 
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(slateBg)
@@ -278,7 +335,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun isNativeApp(): Boolean = true
         @JavascriptInterface
-        fun getAppVersion(): String = "3.0"
+        fun getAppVersion(): String = "3.1"
     }
 
     private fun showNativeSupport() {

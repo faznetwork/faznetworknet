@@ -1165,5 +1165,14 @@
   "sc_support_open_native": "Open 6-Digit Support Code",
   "sc_support_native_required": "The 6-digit router tunnel requires the FAZ Care Android App to bridge Wi-Fi and mobile data.",
   "sc_support_download_apk": "Download FAZ Care App (Android)",
-  "sc_area_zone": "Area / Zone"
+  "sc_area_zone": "Area / Zone",
+  "sc_login_title": "Sign in to Your Account",
+  "sc_login_sub": "Enter your PPPoE username or registered phone and password.",
+  "sc_login_identifier_label": "Username or Phone",
+  "sc_login_identifier_placeholder": "Username or 01XXXXXXXXX",
+  "sc_login_password_label": "Password",
+  "sc_login_password_placeholder": "Your password",
+  "sc_login_submit": "Sign In",
+  "sc_login_verifying": "Signing in...",
+  "sc_login_failed": "Invalid username/phone or password."
 }

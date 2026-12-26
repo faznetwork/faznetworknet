@@ -1165,5 +1165,14 @@
   "sc_support_open_native": "৬-ডিজিটের সাপোর্ট কোড খুলুন",
   "sc_support_native_required": "ওয়াই-ফাই ও মোবাইল ডেটা ব্রিজ করে ৬-ডিজিটের রাউটার সাপোর্ট চালু করতে FAZ Care অ্যান্ড্রয়েড অ্যাপ প্রয়োজন।",
   "sc_support_download_apk": "FAZ Care অ্যান্ড্রয়েড অ্যাপ ডাউনলোড করুন",
-  "sc_area_zone": "এলাকা / জোন"
+  "sc_area_zone": "এলাকা / জোন",
+  "sc_login_title": "আপনার অ্যাকাউন্টে লগইন করুন",
+  "sc_login_sub": "আপনার পিপিপিওই ইউজারনেম বা নিবন্ধিত ফোন ও পাসওয়ার্ড দিন।",
+  "sc_login_identifier_label": "ইউজারনেম বা ফোন নম্বর",
+  "sc_login_identifier_placeholder": "ইউজারনেম বা 01XXXXXXXXX",
+  "sc_login_password_label": "পাসওয়ার্ড",
+  "sc_login_password_placeholder": "আপনার পাসওয়ার্ড",
+  "sc_login_submit": "লগইন করুন",
+  "sc_login_verifying": "লগইন হচ্ছে...",
+  "sc_login_failed": "ভুল ইউজারনেম/ফোন বা পাসওয়ার্ড।"
 }

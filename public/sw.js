@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "faz-selfcare-shell-v7";
+const CACHE_NAME = "faz-selfcare-shell-v8";
 const STATIC_ASSETS = [
   "/js/date-format.js",
   "/icons/icon-192.png",
