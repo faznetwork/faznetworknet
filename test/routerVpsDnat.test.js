@@ -82,7 +82,7 @@ test('buildProxyUpstreamHeaders, rewriteProxyLocation, and rewriteProxySetCookie
     }
   }, entry, 'vpn.faznetwork.com');
   assert.equal(subHeaders.host, '10.50.0.2:8443');
-  assert.equal(subHeaders.connection, 'close');
+  assert.equal(subHeaders.connection, 'keep-alive');
   assert.equal(subHeaders.origin, 'https://10.50.0.2:8443');
   assert.equal(subHeaders.referer, 'https://10.50.0.2:8443/');
   assert.equal(subHeaders.cookie, 'sysauth=abc');

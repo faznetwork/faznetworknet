@@ -210,7 +210,7 @@ function buildProxyUpstreamHeaders(req, entry, publicHost) {
   }
 
   headers.host = upstreamHost;
-  headers.connection = "close";
+  headers.connection = "keep-alive";
 
   if (rawHeaders.origin) {
     headers.origin = upstreamOrigin;
