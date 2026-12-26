@@ -100,22 +100,6 @@
                 setText('cpOnuIdentitySource',hasReading?oltFreshnessLabel(d.freshness,d.observedAt)+(d.deviceName?' · '+d.deviceName:''):'Awaiting OLT reading');
             }catch(e){if(modalEl.dataset.customerId!==String(customerId))return;['cpOnuIdentityMac','cpOnuIdentityId','cpOnuIdentityPon','cpOnuStatus','cpOnuRxPower','cpOnuTxPower','cpOpticalRx','cpOpticalTx','cpOnuHealthBadge','cpOpticalHealthBadge'].forEach(key=>{const el=modalEl.querySelector('#'+key);if(el)el.textContent='—';});const note=modalEl.querySelector('#cpOnuIdentitySource');if(note)note.textContent=e.message;const observed=modalEl.querySelector('#cpOpticalObservedAt');if(observed)observed.textContent='Awaiting OLT reading';console.warn('[Customer 360] OLT telemetry unavailable:',e.message||e);}
         }
-        function renderCustomer360Wallet(modalEl,wallet){
-            const balanceEl=modalEl.querySelector('#cpWalletBalance');
-            const headerBadge=modalEl.querySelector('#cpWalletHeaderBadge');
-            const body=modalEl.querySelector('#cpWalletBody');
-            if(!wallet||typeof wallet!=='object'){
-                if(balanceEl)balanceEl.textContent='—';
-                if(headerBadge)headerBadge.textContent='Wallet —';
-                if(body)body.innerHTML='<tr><td colspan="6" class="text-center text-muted py-3">Wallet data unavailable.</td></tr>';
-                return;
-            }
-            const bal=Number(wallet.balance);
-            const hasBal=Number.isFinite(bal);
-            if(balanceEl)balanceEl.textContent=hasBal?('৳'+bal.toFixed(2)):'—';
-            if(headerBadge)headerBadge.textContent=hasBal?('Wallet ৳'+bal.toFixed(2)):'Wallet —';
-            if(body)body.innerHTML=Array.isArray(wallet.history)&&wallet.history.length?wallet.history.map(h=>'<tr><td>'+escapeHtml(h.createdAt?FazDate.formatDate(h.createdAt):'—')+'</td><td>'+escapeHtml(h.type||'—')+'</td><td>৳'+Number(h.amount||0).toFixed(2)+'</td><td>'+escapeHtml(h.referenceTrxId||'—')+'</td><td>৳'+Number(h.balanceAfter||0).toFixed(2)+'</td><td>'+escapeHtml(h.note||'—')+'</td></tr>').join(''):'<tr><td colspan="6" class="text-center text-muted py-3">No wallet activity yet.</td></tr>';
-        }
         // Consistent customer opening: name/profile links open the full
         // Customer 360 page; eye/edit actions open this in-shell summary/edit
         // modal with the same customer data. Neither path uses replace().
@@ -234,7 +218,6 @@
                 setText('cpPackageLabel',customer.package_name||customer.profile||'—');
                 const wa=modalEl.querySelector('#cpWhatsapp');if(wa){const rawWa=String(customer.whatsapp_phone||customer.phone||'').trim();let phone=rawWa.replace(/\D/g,'');if(phone.startsWith('00880'))phone=phone.slice(2);if(phone.startsWith('0'))phone='88'+phone;if(phone&&!phone.startsWith('880'))phone='880'+phone;const valid=/^8801[3-9]\d{8}$/.test(phone);wa.href=valid?'https://wa.me/'+phone:'#';wa.classList.toggle('disabled',!valid);wa.setAttribute('aria-disabled',String(!valid));wa.title=valid?'Open WhatsApp chat':'A valid Bangladesh mobile number is required';}
                 const paymentBody=modalEl.querySelector('#cpPaymentsBody');if(paymentBody)paymentBody.innerHTML=payments.length?payments.map(p=>'<tr><td>'+escapeHtml(p.date?FazDate.formatDate(p.date):'—')+'</td><td>৳'+Number(p.amount||0).toFixed(2)+'</td><td>'+escapeHtml(p.gateway||'—')+'</td><td>'+escapeHtml(p.trxId||'—')+'</td></tr>').join(''):'<tr><td colspan="4" class="text-center text-muted py-3">No recent payments.</td></tr>';
-                renderCustomer360Wallet(modalEl,data.wallet);const walletAmountEl=modalEl.querySelector('#cpWalletAmount');if(walletAmountEl)walletAmountEl.value='';const walletNoteEl=modalEl.querySelector('#cpWalletNote');if(walletNoteEl)walletNoteEl.value='';const walletStatusEl=modalEl.querySelector('#cpWalletStatus');if(walletStatusEl)walletStatusEl.textContent='';
                 modalEl.dataset.username=customer.username||name;
                 modalEl.dataset.customerId=customer.id||'';
                 if(customer.id){loadCustomer360Usage(customer.id);loadCustomer360OltTelemetry(customer.id);}
@@ -378,9 +361,6 @@
             document.getElementById('cpNidBackCameraBtn')?.addEventListener('click',()=>{const input=document.getElementById('cpNidBackFileInput');if(input){input.setAttribute('capture','environment');input.click();}});
             document.getElementById('cpvPhotoBtn')?.addEventListener('click',()=>cpAvatarInput()?.click());
             hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!username||!confirm('Renew '+username+' for the configured billing cycle?'))return;const b=m.querySelector('#cpRenewBtn');const run=async()=>{try{const d=window.assertJsonOk(await jsonFetch('/api/customers/renew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000}));alert(d.message||'Customer renewed.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to renew customer.');}};if(b&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(b,run,{busyLabel:'Renewing…'});else await run();});
-            async function adjustCustomerWallet(type){const m=hub(),customerId=m?.dataset.customerId;if(!m||!customerId)return;const amountEl=m.querySelector('#cpWalletAmount'),noteEl=m.querySelector('#cpWalletNote'),statusEl=m.querySelector('#cpWalletStatus');const amount=Number(amountEl?.value||0),note=String(noteEl?.value||'').trim();if(!Number.isFinite(amount)||amount<=0){if(statusEl){statusEl.className='small mt-2 text-danger fw-semibold';statusEl.textContent='Enter an amount greater than ৳0.';}return;}if(!note){if(statusEl){statusEl.className='small mt-2 text-danger fw-semibold';statusEl.textContent='A reason is required for a manual wallet adjustment.';}return;}const key='wallet-admin-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);const btn=type==='admin_credit'?m.querySelector('#cpWalletCreditBtn'):m.querySelector('#cpWalletDebitBtn');const run=async()=>{try{const d=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(customerId)+'/wallet/adjust',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({type,amount,note}),timeout:30000});try{const refreshed=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(customerId)+'/wallet',{timeout:15000});if(refreshed&&refreshed.wallet)renderCustomer360Wallet(m,refreshed.wallet);}catch(_walletErr){if(Number.isFinite(Number(d.balance))){const balEl=m.querySelector('#cpWalletBalance');if(balEl)balEl.textContent='৳'+Number(d.balance).toFixed(2);const hb=m.querySelector('#cpWalletHeaderBadge');if(hb)hb.textContent='Wallet ৳'+Number(d.balance).toFixed(2);}}if(amountEl)amountEl.value='';if(noteEl)noteEl.value='';if(statusEl){statusEl.className='small mt-2 text-success fw-semibold';statusEl.textContent=(type==='admin_credit'?'Credited ৳':'Debited ৳')+Number(amount).toFixed(2)+(Number.isFinite(Number(d.balance))?'. New balance: ৳'+Number(d.balance).toFixed(2)+'.':'.');}if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){if(statusEl){statusEl.className='small mt-2 text-danger fw-semibold';statusEl.textContent=e.message||'Wallet adjustment failed.';}}};if(btn&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(btn,run,{busyLabel:type==='admin_credit'?'Crediting…':'Debiting…'});else await run();}
-        hub()?.querySelector('#cpWalletCreditBtn')?.addEventListener('click',()=>adjustCustomerWallet('admin_credit'));
-        hub()?.querySelector('#cpWalletDebitBtn')?.addEventListener('click',()=>adjustCustomerWallet('admin_debit'));
         }
 
         if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initializeCustomerHub,{once:true});else initializeCustomerHub();

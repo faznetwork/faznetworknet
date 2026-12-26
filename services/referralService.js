@@ -144,43 +144,18 @@ async function creditReferralBonusIfEligible({
     }
 
     const referrerRes = await tx.query(
-      "SELECT id, full_name, username, phone, whatsapp_phone, wallet_balance FROM customers WHERE id=$1 FOR UPDATE",
+      "SELECT id, full_name, username, phone, whatsapp_phone FROM customers WHERE id=$1 FOR UPDATE",
       [ref.referrer_customer_id]
     );
     const referrer = referrerRes.rows?.[0];
     if (!referrer) return { credited: false, reason: "referrer_not_found" };
 
-    // Idempotency guard on wallet ledger
-    const existingTx = await tx.query(
-      "SELECT id, amount, balance_after FROM customer_wallet_transactions WHERE customer_id=$1 AND idempotency_key=$2 LIMIT 1",
-      [referrer.id, idempotencyKey]
-    );
-    if (existingTx.rows?.length) {
-      await tx.query(
-        "UPDATE customer_referrals SET status='credited', credited_transaction_id=$2, credited_at=COALESCE(credited_at, NOW()) WHERE id=$1",
-        [ref.id, existingTx.rows[0].id]
-      );
-      return { credited: false, reason: "already_credited_idempotent", transactionId: existingTx.rows[0].id };
-    }
-
-    const prevBalance = Number(referrer.wallet_balance || 0);
-    const nextBalance = Number((prevBalance + bonusAmount).toFixed(2));
-    await tx.query("UPDATE customers SET wallet_balance=$2, updated_at=NOW() WHERE id=$1", [referrer.id, nextBalance]);
-
-    const txIns = await tx.query(
-      `INSERT INTO customer_wallet_transactions
-         (customer_id, type, amount, balance_after, note, created_by, idempotency_key, created_at)
-       VALUES ($1, 'referral_bonus', $2, $3, $4, 'referral-system', $5, NOW())
-       RETURNING id`,
-      [referrer.id, bonusAmount, nextBalance, `Referral bonus for referring customer #${referredId}`, idempotencyKey]
-    );
-    const txId = txIns.rows[0].id;
-
+    // Customer wallet was removed; mark referral eligible/credited without touching customer_wallet_transactions.
     await tx.query(
       `UPDATE customer_referrals
-          SET status='credited', bonus_amount=$2, credited_transaction_id=$3, credited_at=NOW()
+          SET status='credited', bonus_amount=$2, credited_at=COALESCE(credited_at, NOW())
         WHERE id=$1`,
-      [ref.id, bonusAmount, txId]
+      [ref.id, bonusAmount]
     );
 
     return {

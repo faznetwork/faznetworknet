@@ -7,7 +7,7 @@
  <% const careBrandTitle = isRootBrand ? "FAZ Care" : brandName; %>
  <% const careSupportTitle = isRootBrand ? "FAZ Care Support" : (brandName + " Support"); %>
  <title><%= careBrandTitle %> — <%= brandName %></title>
- <meta name="theme-color" content="#065f46">
+ <meta name="theme-color" content="#18181b">
  <meta name="apple-mobile-web-app-capable" content="yes">
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
  <meta name="apple-mobile-web-app-title" content="<%= careBrandTitle %>">
@@ -37,17 +37,17 @@
    --sc-text:#1c1917;
    --sc-muted:#57534e;
    --sc-subtle:#78716c;
-   --sc-brand:#065f46;
-   --sc-brand-end:#047857;
+   --sc-brand:#18181b;
+   --sc-brand-end:#27272a;
    --sc-accent:#059669;
-   --sc-accent-hover:#047857;
+   --sc-accent-hover:#27272a;
    --sc-accent-soft:#ecfdf5;
-   --sc-accent-text:#065f46;
+   --sc-accent-text:#047857;
    --sc-gold:#b45309;
    --sc-gold-soft:#fef3c7;
    --sc-danger:#dc2626;
    --sc-danger-soft:#fef2f2;
-   --sc-shadow:0 8px 24px -12px rgba(6,95,70,.14),0 2px 8px -4px rgba(28,25,23,.06);
+   --sc-shadow:0 8px 24px -12px rgba(24,24,27,.14),0 2px 8px -4px rgba(28,25,23,.06);
   }
   html[data-theme="dark"],html[data-bs-theme="dark"]{
    --sc-bg:#0d1511;
@@ -58,8 +58,8 @@
    --sc-text:#edf2ee;
    --sc-muted:#9db3a6;
    --sc-subtle:#7f9688;
-   --sc-brand:#065f46;
-   --sc-brand-end:#047857;
+   --sc-brand:#18181b;
+   --sc-brand-end:#27272a;
    --sc-accent:#52c496;
    --sc-accent-hover:#3fb084;
    --sc-accent-soft:rgba(82,196,150,.15);
@@ -98,7 +98,8 @@
   .sc-subtle{color:var(--sc-subtle)}
   .sc-accent-text{color:var(--sc-accent-text)}
   .sc-brand-text{color:var(--sc-brand)}
-  html[data-theme="dark"] .sc-brand-text{color:#52c496}
+  html[data-theme="dark"] .sc-brand-text{color:#e8c87e}
+  html[data-theme="dark"] .sc-btn-primary,html[data-theme="dark"] .sc-tab-active{background:#e8c87e;color:#121d17}
   .sc-seg-wrap{display:flex;gap:.25rem;padding:.25rem;border-radius:.85rem;background:var(--sc-muted-bg);border:1px solid var(--sc-border)}
   .sc-seg-btn{flex:1 1 0%;padding:.5rem .75rem;border-radius:.65rem;font-size:.75rem;font-weight:700;text-align:center;color:var(--sc-muted);transition:all .15s}
   .sc-seg-btn.is-active{background:var(--sc-brand);color:#ffffff}
@@ -111,7 +112,7 @@
    outline:none;
    transition:border-color .15s,box-shadow .15s;
   }
-  .sc-input:focus{border-color:var(--sc-brand);box-shadow:0 0 0 3px rgba(6,95,70,.16)}
+  .sc-input:focus{border-color:var(--sc-brand);box-shadow:0 0 0 3px rgba(24,24,27,.16)}
   .sc-btn-primary{
    background:var(--sc-brand);
    color:#ffffff;
@@ -170,13 +171,6 @@
   .sc-tab-active{background:var(--sc-brand);color:#ffffff}
   .sc-tab-idle{color:var(--sc-muted)}
   .sc-tab-idle:hover{background:var(--sc-muted-bg);color:var(--sc-text)}
-  .topup-method-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.45rem;width:100%;min-height:80px;padding:.75rem;border-radius:1rem;border:1px solid var(--sc-border-strong);background:var(--sc-surface);color:var(--sc-text);transition:border-color .15s}
-  .topup-method-card:hover:not(:disabled){border-color:var(--sc-brand)}
-  .topup-method-logo{display:flex;align-items:center;justify-content:center;height:36px;width:100%}
-  .topup-method-logo img{max-height:32px;max-width:110px;object-fit:contain}
-  .topup-step{display:flex;align-items:center;justify-content:center;gap:.35rem;border-radius:.75rem;padding:.45rem .5rem;font-size:11px;font-weight:700;background:var(--sc-muted-bg);color:var(--sc-muted);border:1px solid var(--sc-border)}
-  .topup-step-active{background:var(--sc-accent-soft);color:var(--sc-accent-text);border-color:rgba(5,150,105,.35)}
-  .topup-step-done{background:var(--sc-accent);color:#fff;border-color:transparent}
   .spinner{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:9999px;animation:spin .7s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   .spin-once{animation:spin .75s linear infinite}
@@ -271,74 +265,6 @@
   <div id="errorBox" class="hidden p-4 sm:p-0"><div class="sc-card p-6 text-center text-sm font-semibold" style="color:var(--sc-danger)"></div></div>
   <div id="dashboard" class="hidden"></div>
 
-  <!-- 3-Step Wallet Top-Up Modal (WhatsApp OTP + TrxID) -->
-  <div id="topupModal" class="sc-modal-backdrop fixed inset-0 z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="topupModalTitle">
-   <div class="sc-card w-full max-w-md overflow-hidden p-0">
-    <div id="walletTopupMethodHeader" class="flex items-center justify-between gap-3 px-5 py-4 text-white" style="background:var(--sc-brand)">
-     <div class="flex items-center gap-3">
-      <img id="walletTopupMethodLogo" src="/img/mfs/bkash-logo.png" alt="" class="h-8 w-auto rounded bg-white px-2 py-1 object-contain">
-      <div>
-       <p id="topupModalTitle" class="text-sm font-extrabold" data-key="sc_topup_title">Wallet Top-Up</p>
-       <p id="topupModalSub" class="text-[11px] opacity-90" data-key="sc_topup_sub">Add balance using bKash or Nagad</p>
-      </div>
-     </div>
-     <button id="topupModalClose" type="button" aria-label="Close" class="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold text-white" style="background:rgba(255,255,255,.2)">✕</button>
-    </div>
-    <div class="p-5 sm:p-6">
-     <div class="grid grid-cols-3 gap-2">
-      <div id="walletTopupStep1" class="topup-step topup-step-active">1. <span data-key="sc_receipt_amount">Amount</span></div>
-      <div id="walletTopupStep2" class="topup-step">2. OTP</div>
-      <div id="walletTopupStep3" class="topup-step">3. TrxID</div>
-     </div>
-
-     <div id="walletTopupStep1Panel" class="mt-4 space-y-3">
-      <div>
-       <label for="walletTopupModalAmount" class="block text-xs font-bold sc-muted" data-key="sc_topup_amount_label">Top-up amount (min ৳100)</label>
-       <input id="walletTopupModalAmount" type="number" min="100" step="10" class="sc-input num-tabular mt-1 w-full px-3.5 py-2.5 text-sm font-bold" placeholder="100">
-      </div>
-      <div>
-       <label for="walletTopupWhatsapp" class="block text-xs font-bold sc-muted" data-key="sc_topup_wa_label">WhatsApp number (OTP goes here)</label>
-       <input id="walletTopupWhatsapp" type="tel" readonly class="sc-input mono mt-1 w-full px-3.5 py-2.5 text-sm opacity-85">
-      </div>
-      <p id="walletTopupStep1Error" role="status" class="text-xs font-semibold" style="color:var(--sc-danger)"></p>
-      <button id="walletTopupToOtpBtn" type="button" class="sc-btn-primary w-full px-4 py-2.5 text-sm" data-key="sc_topup_continue_otp">Continue to OTP</button>
-     </div>
-
-     <div id="walletTopupStep2Panel" class="mt-4 hidden space-y-3">
-      <div>
-       <label for="walletTopupOtpCode" class="block text-xs font-bold sc-muted" data-key="sc_topup_otp_label">6-digit OTP from WhatsApp</label>
-       <input id="walletTopupOtpCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="sc-input mono mt-1 w-full px-3.5 py-2.5 text-center text-lg font-extrabold" style="letter-spacing:.35em" placeholder="••••••">
-      </div>
-      <p id="walletTopupOtpStatus" role="status" class="text-xs leading-5 sc-muted" data-key="sc_topup_otp_expires">Code expires in 10 minutes.</p>
-      <button id="walletTopupOtpVerifyBtn" type="button" class="sc-btn-primary w-full px-4 py-2.5 text-sm" data-key="sc_topup_verify_otp">Verify OTP</button>
-      <div class="grid grid-cols-2 gap-2">
-       <button id="walletTopupOtpResendBtn" type="button" class="sc-btn-secondary px-3 py-2 text-xs" data-key="sc_topup_resend_otp">Resend OTP</button>
-       <button id="walletTopupOtpBackBtn" type="button" class="sc-btn-secondary px-3 py-2 text-xs" data-key="sc_topup_back">Back</button>
-      </div>
-     </div>
-
-     <div id="walletTopupStep3Panel" class="mt-4 hidden space-y-3">
-      <div class="sc-muted-box p-3.5 space-y-2">
-       <p class="text-[10px] font-bold uppercase tracking-wider sc-subtle" data-key="sc_topup_send_to">Send the exact amount to</p>
-       <div class="flex items-center justify-between gap-2">
-        <span id="walletTopupReceiverNumber" class="mono text-base font-extrabold sc-text">—</span>
-        <button id="walletTopupCopyNumberBtn" type="button" class="sc-btn-secondary px-2.5 py-1 text-xs" data-key="sc_copy">Copy</button>
-       </div>
-       <div class="flex justify-between text-xs"><span class="sc-muted" data-key="sc_topup_amount_to_send">Amount to send</span><span id="walletTopupPayAmount" class="num-tabular font-extrabold sc-text">৳0</span></div>
-       <div class="flex justify-between text-xs"><span class="sc-muted" data-key="sc_topup_reference">Reference</span><span id="walletTopupReference" class="mono font-bold sc-text">—</span></div>
-      </div>
-      <div>
-       <label for="walletTopupTrx" class="block text-xs font-bold sc-muted" data-key="sc_topup_trx_label">Payment transaction ID (TrxID)</label>
-       <input id="walletTopupTrx" required maxlength="100" autocomplete="off" class="sc-input mono mt-1 w-full px-3.5 py-2.5 text-sm font-bold" placeholder="Enter your payment TrxID">
-      </div>
-      <button id="walletTopupConfirmBtn" type="button" class="sc-btn-primary w-full px-4 py-2.5 text-sm" data-key="sc_topup_confirm">Confirm Payment</button>
-      <button id="walletTopupStep3BackBtn" type="button" class="sc-btn-secondary w-full px-3 py-2 text-xs" data-key="sc_topup_back">Back</button>
-      <div id="walletTopupResult" role="status" class="hidden rounded-xl p-3 text-xs font-semibold"></div>
-     </div>
-    </div>
-   </div>
-  </div>
-
   <!-- Receipt Modal -->
   <div id="receiptModal" class="sc-modal-backdrop fixed inset-0 z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Payment receipt">
    <div class="sc-card w-full max-w-md p-5 sm:p-6" id="receiptPrintable">
@@ -402,7 +328,6 @@
   let selfCarePgwConfig={pgw_enabled:false,pgw_active_provider:"none",pgw_provider_label:"",pgw_allow_personal_mfs_fallback:true};
   let selfCareTickets=[];
   let selfCarePayments=[];
-  let selfCareWalletHistory=[];
   let selfCarePackages=[];
   let selfCarePackageRequests=[];
   let selfCareMacResetRequests=[];
@@ -547,143 +472,19 @@
    showInlineLogin();
   });
 
-  // Payment accounts & 3-step WhatsApp OTP wallet top-up modal
+  // Payment accounts & online bill payment
   const paymentAccountList=c=>{
    const a=c?.paymentAccounts||{},items=[["bKash","bkash"],["Nagad","nagad"],["Rocket","rocket"],["Upay","upay"]].filter(([,k])=>String(a[k]||"").trim());
    if(!items.length)return '<p class="text-xs sc-muted">Please contact '+esc(document.body.dataset.brandName||c?.brandName||"your ISP")+' support for payment account details.</p>';
    return '<div class="grid grid-cols-2 gap-2.5">'+items.map(([label,k])=>'<div class="sc-muted-box px-3.5 py-2.5"><p class="text-[10px] font-bold sc-subtle">'+label+' · Send Money</p><p class="mono mt-1 break-all text-sm font-extrabold sc-text">'+esc(a[k])+'</p><button type="button" class="mt-1 text-[11px] font-bold sc-brand-text hover:underline" data-copy-account="'+esc(a[k])+'">'+esc(tr("sc_copy","Copy"))+'</button></div>').join("")+'</div>';
   };
-  const walletTopupMethodsHtml=c=>{
-   const a=c?.paymentAccounts||{};
-   const items=[["bkash","bKash","/img/mfs/bkash-logo.png"],["nagad","Nagad","/img/mfs/nagad-logo.png"]].filter(m=>String(a[m[0]]||"").trim());
-   if(!items.length)return '<p class="text-xs sc-muted">Please contact '+esc(document.body.dataset.brandName||c?.brandName||"your ISP")+' support for payment account details.</p>';
-   return items.map(m=>'<button type="button" id="walletTopup'+(m[0]==="bkash"?"BkashBtn":"NagadBtn")+'" data-method="'+m[0]+'" class="topup-method-card"><span class="topup-method-logo"><img src="'+m[2]+'" alt="'+m[1]+' logo"></span></button>').join("");
-  };
-  const walletTopupPgwHtml=()=>{
+  const billPaymentPgwHtml=()=>{
    if(!selfCarePgwConfig||!selfCarePgwConfig.pgw_enabled)return "";
    const lbl=esc(selfCarePgwConfig.pgw_provider_label||"Online Gateway");
-   return '<button type="button" id="walletTopupPgwBtn" class="sc-btn-primary inline-flex w-full items-center justify-center gap-2 px-4 py-3 text-sm"><span>'+esc(tr("sc_pay_online_instantly","Pay Online Instantly"))+' · '+lbl+'</span></button>';
+   return '<button type="button" id="billPayPgwBtn" class="sc-btn-primary inline-flex w-full items-center justify-center gap-2 px-4 py-3 text-sm"><span>'+esc(tr("sc_pay_online_instantly","Pay Online Instantly"))+' · '+lbl+'</span></button><p id="billPayPgwStatus" class="hidden text-xs font-semibold" style="color:var(--sc-danger)"></p>';
   };
 
-  let topupState={method:null,channel:"send_money",verificationToken:null,otpTimer:null,resendTimer:null};
-  const TOPUP_METHODS={bkash:{name:"bKash",color:"#E2136E",logo:"/img/mfs/bkash-logo.png"},nagad:{name:"Nagad",color:"#F6921E",logo:"/img/mfs/nagad-logo.png"}};
-  function topupShowStep(n){
-   [1,2,3].forEach(i=>{
-    const p=$("walletTopupStep"+i+"Panel");if(p)p.classList.toggle("hidden",i!==n);
-    const s=$("walletTopupStep"+i);if(s)s.className="topup-step"+(i===n?" topup-step-active":i<n?" topup-step-done":"");
-   });
-  }
-  function topupReset(){
-   topupState.method=null;topupState.channel="send_money";topupState.verificationToken=null;
-   if(topupState.otpTimer){clearTimeout(topupState.otpTimer);topupState.otpTimer=null;}
-   if(topupState.resendTimer){clearInterval(topupState.resendTimer);topupState.resendTimer=null;}
-   if($("walletTopupModalAmount"))$("walletTopupModalAmount").value="";
-   if($("walletTopupOtpCode"))$("walletTopupOtpCode").value="";
-   if($("walletTopupTrx"))$("walletTopupTrx").value="";
-   const res=$("walletTopupResult");if(res){res.className="hidden rounded-xl p-3 text-xs font-semibold";res.textContent="";}
-   const st=$("walletTopupOtpStatus");if(st)st.textContent=tr("sc_topup_otp_expires","Code expires in 10 minutes.");
-   const rb=$("walletTopupOtpResendBtn");if(rb){rb.disabled=false;rb.textContent=tr("sc_topup_resend_otp","Resend OTP");}
-   topupShowStep(1);
-  }
-  function syncTopupTerms(){
-   const terms=$("walletTopupTerms"),promptEl=$("walletTopupTermsPrompt");
-   const ok=!terms||terms.checked;
-   if(promptEl)promptEl.classList.toggle("hidden",ok);
-   ["walletTopupBkashBtn","walletTopupNagadBtn","walletTopupPgwBtn"].forEach(id=>{const b=$(id);if(b)b.disabled=!ok;});
-  }
-  function closeTopupModal(){const m=$("topupModal");if(m){m.classList.add("hidden");m.classList.remove("flex");}document.body.style.overflow="";topupReset();}
-  function openTopupModal(method){
-   const meta=TOPUP_METHODS[method];if(!meta)return;
-   const terms=$("walletTopupTerms");if(terms&&!terms.checked){syncTopupTerms();return;}
-   topupReset();topupState.method=method;
-   const hdr=$("walletTopupMethodHeader");if(hdr)hdr.style.background=meta.color;
-   const logo=$("walletTopupMethodLogo");if(logo){logo.src=meta.logo;logo.alt=meta.name;}
-   const wa=selfCareCustomer?(selfCareCustomer.whatsappPhone||selfCareCustomer.phone||""):"";
-   if($("walletTopupWhatsapp"))$("walletTopupWhatsapp").value=wa;
-   const srcAmt=$("walletTopupAmount");
-   if($("walletTopupModalAmount")&&srcAmt&&srcAmt.value)$("walletTopupModalAmount").value=srcAmt.value;
-   if($("walletTopupStep1Error"))$("walletTopupStep1Error").textContent="";
-   const modal=$("topupModal");if(modal){modal.classList.remove("hidden");modal.classList.add("flex");}
-   document.body.style.overflow="hidden";
-  }
-  function startResendCooldown(sec){
-   const rb=$("walletTopupOtpResendBtn");if(!rb)return;
-   let left=Math.max(1,Number(sec)||60);
-   rb.disabled=true;
-   if(topupState.resendTimer)clearInterval(topupState.resendTimer);
-   const tick=()=>{rb.textContent=tr("sc_topup_resend_otp","Resend OTP")+" ("+left+"s)";if(left<=0){clearInterval(topupState.resendTimer);topupState.resendTimer=null;rb.disabled=false;rb.textContent=tr("sc_topup_resend_otp","Resend OTP");}left--;};
-   tick();topupState.resendTimer=setInterval(tick,1000);
-  }
-  async function topupSendOtp(){
-   const status=$("walletTopupOtpStatus"),btn=$("walletTopupToOtpBtn");
-   if(btn)btn.disabled=true;
-   try{
-    const r=await fetch("/api/customer/wallet/otp/send",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({method:topupState.method})});
-    const d=await r.json().catch(()=>({}));
-    if(!r.ok||!d.success)throw new Error(d.message||"Could not send OTP.");
-    if(status)status.textContent=d.message||tr("sc_topup_otp_expires","Code expires in 10 minutes.");
-    topupShowStep(2);startResendCooldown(Number(d.retryAfterSeconds||60));
-   }catch(e){
-    if(status)status.textContent=e.message||"Could not send OTP.";
-    topupShowStep(2);
-   }finally{if(btn)btn.disabled=false;}
-  }
-  async function topupVerifyOtp(){
-   const code=($("walletTopupOtpCode")?.value||"").trim(),status=$("walletTopupOtpStatus"),btn=$("walletTopupOtpVerifyBtn");
-   if(!/^\d{6}$/.test(code)){if(status)status.textContent=tr("sc_mac_otp_placeholder","6-digit OTP");return;}
-   if(btn)btn.disabled=true;
-   try{
-    const r=await fetch("/api/customer/wallet/otp/verify",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({code})});
-    const d=await r.json().catch(()=>({}));
-    if(!r.ok||!d.success)throw new Error(d.message||"Incorrect or expired OTP.");
-    topupState.verificationToken=d.verificationToken;
-    const num=selfCareCustomer?.paymentAccounts?.[topupState.method]||"—";
-    if($("walletTopupReceiverNumber"))$("walletTopupReceiverNumber").textContent=num;
-    if($("walletTopupPayAmount"))$("walletTopupPayAmount").textContent=money(Number($("walletTopupModalAmount")?.value||0));
-    if($("walletTopupReference"))$("walletTopupReference").textContent=selfCareCustomer?.username||"—";
-    topupShowStep(3);
-   }catch(e){if(status)status.textContent=e.message||"OTP verification failed.";}
-   finally{if(btn)btn.disabled=false;}
-  }
-  async function topupConfirm(){
-   const trx=($("walletTopupTrx")?.value||"").trim(),box=$("walletTopupResult"),btn=$("walletTopupConfirmBtn");
-   const amount=Number($("walletTopupModalAmount")?.value||0);
-   const show=(txt,kind)=>{if(!box)return;box.className="rounded-xl p-3 text-xs font-semibold "+(kind==="err"?"sc-badge-crit":kind==="warn"?"sc-badge-warn":"sc-badge-good");box.textContent=txt;};
-   if(!(amount>=100)){show("Minimum wallet top-up is ৳100.","err");return;}
-   if(!trx){show("Enter TrxID.","err");return;}
-   if(!topupState.verificationToken){show("Verify OTP first.","err");return;}
-   if(btn)btn.disabled=true;show("Verifying…","warn");
-   try{
-    const r=await fetch("/api/customer/wallet/topup",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({trxId:trx,amount,method:topupState.method,channel:topupState.channel,verificationToken:topupState.verificationToken})});
-    const d=await r.json().catch(()=>({}));
-    if(!r.ok||!d.success)throw new Error(d.message||"Payment verification failed.");
-    show(d.message||"Wallet topped up successfully.",d.pending?"warn":"good");
-    setTimeout(load,900);
-    if(!d.pending)topupState.otpTimer=setTimeout(closeTopupModal,1600);
-   }catch(e){show(e.message||"Payment verification failed.","err");}
-   finally{if(btn)btn.disabled=false;}
-  }
-  $("topupModalClose")?.addEventListener("click",closeTopupModal);
-  $("topupModal")?.addEventListener("click",e=>{if(e.target===$("topupModal"))closeTopupModal();});
-  $("walletTopupToOtpBtn")?.addEventListener("click",async()=>{
-   const amount=Number($("walletTopupModalAmount")?.value||0),err=$("walletTopupStep1Error");
-   if(!(amount>=100)){if(err)err.textContent="Minimum wallet top-up is ৳100.";return;}
-   if(err)err.textContent="";
-   await topupSendOtp();
-  });
-  $("walletTopupOtpResendBtn")?.addEventListener("click",topupSendOtp);
-  $("walletTopupOtpVerifyBtn")?.addEventListener("click",topupVerifyOtp);
-  $("walletTopupOtpBackBtn")?.addEventListener("click",()=>topupShowStep(1));
-  $("walletTopupStep3BackBtn")?.addEventListener("click",()=>topupShowStep(2));
-  $("walletTopupConfirmBtn")?.addEventListener("click",topupConfirm);
-  $("walletTopupCopyNumberBtn")?.addEventListener("click",async()=>{
-   const num=$("walletTopupReceiverNumber")?.textContent.trim()||"";const btn=$("walletTopupCopyNumberBtn");
-   if(!num||!btn)return;
-   try{await navigator.clipboard.writeText(num);const old=btn.textContent;btn.textContent=tr("sc_copied","Copied!");setTimeout(()=>btn.textContent=old,1400);}catch(_){}
-  });
-
   // Receipt modal
-  const receiptTypeLabel=(type,isPayment)=>{if(isPayment)return "Payment";const labels={topup:"Wallet top-up",renewal_debit:"Wallet renewal",admin_credit:"Admin adjustment",admin_debit:"Admin adjustment"};return labels[type]||(type?String(type).replace(/_/g," "):"—");};
   function openReceipt(data){
    const d=data||{};const set=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
    set("receiptCustomerName",d.customerName||"—");set("receiptCustomerId",d.customerId||"—");set("receiptType",d.type||"—");
@@ -698,7 +499,6 @@
   $("receiptModal")?.addEventListener("click",e=>{if(e.target===$("receiptModal"))closeReceipt();});
   $("receiptPrintBtn")?.addEventListener("click",()=>window.print());
   function openPaymentReceipt(index){const p=selfCarePayments[Number(index)];if(!p)return;const c=selfCareCustomer||{};openReceipt({customerName:c.name||c.username||"—",customerId:c.username||"—",type:"Payment",trxId:p.trx_id||null,amount:p.amount==null?"—":money(p.amount),date:date(p.created_at),balance:null});}
-  function openWalletReceipt(index){const h=selfCareWalletHistory[Number(index)];if(!h)return;const c=selfCareCustomer||{};const debit=h.type==="renewal_debit"||h.type==="admin_debit";openReceipt({customerName:c.name||c.username||"—",customerId:c.username||"—",type:receiptTypeLabel(h.type,false),trxId:h.referenceTrxId||null,amount:h.amount==null?"—":(debit?"- ":"+ ")+money(h.amount),date:date(h.createdAt),balance:h.balanceAfter==null?null:money(h.balanceAfter)});}
 
   // Tickets, Package Change & MAC Reset helpers
   const ticketCategoryLabel=v=>{const found=TICKET_CATEGORIES.find(c=>c[0]===v);return found?tr(found[1],found[2]):String(v||"");};
@@ -940,12 +740,12 @@
     move(rest[2],panels.billing);
    }else{
     // rest: 0=qaGrid, 1=liveSpeed, 2=speedTest, 3=fiberSignal, 4=accountDetails, 5=dataUsage, 6=macReset
-    //       7=payRenew, 8=wallet, 9=pkgChange, 10=payHistory, 11=walletHistory
-    //       12=support, 13=refer
+    //       7=monthlyBill, 8=payRenew, 9=pkgChange, 10=payHistory
+    //       11=support, 12=refer
     move(rest[0],panels.overview);move(rest[1],panels.overview);move(rest[2],panels.overview);move(rest[3],panels.overview);move(rest[4],panels.overview);move(rest[5],panels.overview);move(rest[6],panels.overview);
-    move(rest[7],panels.billing);move(rest[8],panels.billing);move(rest[9],panels.billing);move(rest[10],panels.billing);move(rest[11],panels.billing);
-    move(rest[12],panels.support);
-    move(rest[13],panels.refer);
+    move(rest[7],panels.billing);move(rest[8],panels.billing);move(rest[9],panels.billing);move(rest[10],panels.billing);
+    move(rest[11],panels.support);
+    move(rest[12],panels.refer);
    }
    dash.innerHTML="";
    dash.appendChild(hero);
@@ -969,23 +769,6 @@
     setTimeout(load,800);
    }catch(err){if(rEl)rEl.textContent=err.message||"Submission failed.";}
    finally{if(b){b.disabled=false;b.textContent=idleText;}}
-  }
-
-  function bindWalletRenewal(btn,confirmKey){
-   if(!btn)return;
-   btn.addEventListener("click",async()=>{
-    if(btn.dataset.armed!==confirmKey){btn.dataset.armed=confirmKey;btn.textContent=tr("sc_tap_confirm","Tap again to confirm");setTimeout(()=>{if(btn.dataset.armed===confirmKey){btn.dataset.armed="";btn.textContent=tr("sc_billing_renew_wallet","Renew from Wallet");}},4500);return;}
-    btn.disabled=true;btn.textContent="Renewing…";
-    try{
-     const r=await fetch("/api/customer/wallet/renew",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({})});
-     const d=await r.json().catch(()=>({}));
-     if(!r.ok||!d.success)throw new Error(d.message||"Wallet renewal failed.");
-     await load();
-    }catch(err){
-     const st=$("walletRenewStatus");if(st)st.textContent=err.message||"Wallet renewal failed.";
-     btn.disabled=false;btn.textContent=tr("sc_billing_renew_wallet","Renew from Wallet");
-    }
-   });
   }
 
   // Full Data Usage Report (reads d.summary, d.cycle, d.monthly, d.daily)
@@ -1053,25 +836,18 @@
     const c=d.customer||{};
     selfCareCustomer=c;
     const isHotspot=c.type==="hotspot";
-    let wallet={balance:Number(c.walletBalance||0),autoRenew:false,planName:c.planName||"",planPrice:Number(c.monthlyFee||0)};
     selfCarePayments=Array.isArray(c.payments)?c.payments:[];
-    selfCareWalletHistory=[];
     selfCareTickets=[];
     selfCarePackages=[];
     selfCarePackageRequests=[];
     selfCareMacResetRequests=[];
     if(!isHotspot){
-     const [wRes,tRes,pRes,pcRes,mrRes]=await Promise.allSettled([
-      fetch("/api/customer/wallet",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json()),
+     const [tRes,pRes,pcRes,mrRes]=await Promise.allSettled([
       fetch("/api/customer/tickets",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json()),
       fetch("/api/customer/packages",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json()),
       fetch("/api/customer/package-change-requests",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json()),
       fetch("/api/customer/mac-reset-requests",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json())
      ]);
-     if(wRes.status==="fulfilled"&&wRes.value?.success){
-      if(wRes.value.wallet)wallet=wRes.value.wallet;
-      selfCareWalletHistory=Array.isArray(wRes.value.history)?wRes.value.history:[];
-     }
      if(tRes.status==="fulfilled"&&tRes.value?.success)selfCareTickets=Array.isArray(tRes.value.tickets)?tRes.value.tickets:[];
      if(pRes.status==="fulfilled"&&pRes.value?.success)selfCarePackages=Array.isArray(pRes.value.packages)?pRes.value.packages:[];
      if(pcRes.status==="fulfilled"&&pcRes.value?.success)selfCarePackageRequests=Array.isArray(pcRes.value.requests)?pcRes.value.requests:[];
@@ -1113,16 +889,14 @@
      html+='<section class="sc-card p-5"><h2 class="text-sm font-extrabold sc-text mb-2">'+esc(tr("sc_billing_payment_history","Payment History"))+'</h2><div class="space-y-2">'+(selfCarePayments.length?selfCarePayments.map((p,idx)=>'<div class="sc-kv-row"><div><p class="num-tabular text-sm font-bold sc-text">'+money(p.amount)+'</p><p class="text-xs sc-muted">'+esc(date(p.created_at))+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-payment-receipt="'+idx+'">'+esc(tr("sc_view_receipt","Receipt"))+'</button></div>').join(""):'<p class="text-sm sc-muted">'+esc(tr("sc_no_payments","No payments yet."))+'</p>')+'</div></section>';
     }else{
      const qaBtn=(id,ico,color,bg,labelKey,fallback)=>'<button id="'+id+'" type="button" class="sc-qa-btn"><span class="sc-qa-icon" style="background:'+bg+';color:'+color+'">'+icon(ico,"h-5 w-5")+'</span><span data-qa-label class="text-center text-[11px] font-bold leading-5 sc-text">'+esc(tr(labelKey,fallback))+'</span></button>';
-     // 0: Overlapping 2x4 Quick Action Grid
+     // 0: Overlapping 3x2 Quick Action Grid (6 icons)
      html+='<section class="sc-qa-card p-3.5">'
-      +'<div class="grid grid-cols-4 gap-1">'
-      +qaBtn("qaPayBtn","wallet","#065f46","#ecfdf5","sc_qa_pay_bill","Pay Bill")
+      +'<div class="grid grid-cols-3 gap-1.5">'
+      +qaBtn("qaPayBtn","wallet","#18181b","#f5f5f4","sc_qa_pay_bill","Pay Bill")
       +qaBtn("qaSpeedBtn","gauge","#059669","#ecfdf5","sc_qa_speed_test","Speed Test")
       +qaBtn("qaRefreshBtn","refresh","#7c3aed","#f3e8ff","sc_qa_refresh","Refresh")
-      +qaBtn("qaBillingBtn","receipt","#d97706","#fef3c7","sc_qa_billing","Billing & Receipts")
-      +qaBtn("qaSupportBtn","headset","#db2777","#fce7f3","sc_qa_support","Support")
-      +qaBtn("qaReferBtn","gift","#0d9488","#ccfbf1","sc_qa_refer","Refer & Earn")
-      +qaBtn("qaOnuRebootBtn","power","#1e3a8a","#e0e7ff","sc_qa_reboot_onu","ONU Reboot")
+      +qaBtn("qaSupportBtn","headset","#b45309","#fef3c7","sc_qa_support","Support")
+      +qaBtn("qaOnuRebootBtn","power","#18181b","#f5f5f4","sc_qa_reboot_onu","ONU Reboot")
       +qaBtn("qaOnuResetBtn","alert","#dc2626","#fee2e2","sc_qa_reset_onu","ONU Reset")
       +'</div>'
       +'<div id="quickActionStatus" class="hidden"></div>'
@@ -1159,7 +933,7 @@
       +kvRow(tr("sc_uptime","Uptime"),c.uptime||"—",true)
       +kvRow(tr("sc_mac_address","MAC Address"),c.lockedMac||c.liveMac||c.onuMac||"—",true)
       +kvRow(tr("sc_area_zone","Area / Zone"),c.areaZone||"—")
-      +'<div class="sc-kv-row"><span class="text-xs font-medium sc-muted">PPPoE Session</span><button id="pppoeRefreshBtn" type="button" class="sc-btn-secondary rounded-full px-3 py-1.5 text-xs">'+esc(tr("sc_pppoe_refresh","Refresh Connection"))+'</button></div>'
+      +'<div class="sc-kv-row"><span class="text-xs font-medium sc-muted">PPPoE Session</span><button id="pppoeRefreshBtn" type="button" class="sc-btn-secondary rounded-full px-3 py-1.5 text-xs">'+esc(tr("sc_restart_pppoe","Restart PPPoE"))+'</button></div>'
       +'<p id="pppoeRefreshStatus" class="mt-1 text-xs font-semibold sc-muted"></p>'
       +'</section>';
 
@@ -1169,50 +943,29 @@
      // 6: MAC Reset Card
      html+='<section class="sc-card p-4"><h2 class="text-sm font-extrabold sc-text">'+esc(tr("sc_mac_reset_title","Router / MAC Reset"))+'</h2><p class="mt-1 text-xs sc-muted">'+esc(tr("sc_mac_reset_sub","Changed your router? Verify with WhatsApp OTP to request a MAC reset."))+'</p>'
       +'<div id="macResetIdlePanel" class="mt-3"><button id="macResetRequestBtn" type="button" class="sc-btn-secondary px-4 py-2 text-xs">'+esc(tr("sc_mac_reset_send_otp","Send WhatsApp OTP"))+'</button><p id="macResetStatus" class="mt-2 text-xs sc-muted"></p></div>'
-      +'<div id="macResetOtpPanel" class="mt-3 hidden space-y-2"><input id="macResetOtpCode" maxlength="6" class="sc-input w-full max-w-xs px-3 py-2 text-sm" placeholder="'+esc(tr("sc_mac_otp_placeholder","6-digit OTP"))+'"><div class="flex gap-2"><button id="macResetOtpVerifyBtn" type="button" class="sc-btn-primary px-4 py-2 text-xs">'+esc(tr("sc_topup_verify_otp","Verify OTP"))+'</button><button id="macResetOtpBackBtn" type="button" class="sc-btn-secondary px-3 py-2 text-xs">'+esc(tr("sc_topup_back","Back"))+'</button></div><p id="macResetOtpStatus" class="text-xs sc-muted"></p></div>'
+      +'<div id="macResetOtpPanel" class="mt-3 hidden space-y-2"><input id="macResetOtpCode" maxlength="6" class="sc-input w-full max-w-xs px-3 py-2 text-sm" placeholder="'+esc(tr("sc_mac_otp_placeholder","6-digit OTP"))+'"><div class="flex gap-2"><button id="macResetOtpVerifyBtn" type="button" class="sc-btn-primary px-4 py-2 text-xs">'+esc(tr("sc_verify_otp","Verify OTP"))+'</button><button id="macResetOtpBackBtn" type="button" class="sc-btn-secondary px-3 py-2 text-xs">'+esc(tr("sc_back","Back"))+'</button></div><p id="macResetOtpStatus" class="text-xs sc-muted"></p></div>'
       +'<div id="macResetVerifiedPanel" class="mt-3 hidden space-y-2"><textarea id="macResetNote" rows="2" class="sc-input w-full px-3 py-2 text-sm" placeholder="'+esc(tr("sc_mac_note_placeholder","Optional note (new router model)"))+'"></textarea><button id="macResetSubmitBtn" type="button" class="sc-btn-primary px-4 py-2 text-xs">'+esc(tr("sc_mac_submit_btn","Submit MAC Reset Request"))+'</button><p id="macResetSubmitStatus" class="text-xs sc-muted"></p></div>'
       +'<div id="macResetPendingPanel" class="mt-3 hidden"><div id="macResetPendingNote" class="sc-badge-warn rounded-xl p-3"></div></div>'
       +'<div id="macResetHistoryList" class="mt-4 space-y-2">'+macResetHistoryHtml(selfCareMacResetRequests)+'</div></section>';
 
-     // 7: Billing Card 1 — Compact Top Summary Strip (Monthly Bill + Invoice PDF | Wallet Balance + Auto-Renew)
-     const wBal=Number(wallet.balance||0);
-     const wAuto=Boolean(wallet.autoRenew);
-     html+='<section class="sc-card p-4 sm:p-5 space-y-3">'
-      +'<div class="grid grid-cols-2 gap-3 items-start">'
+     // 7: Billing Card 1 — Monthly Bill Summary + Invoice PDF
+     html+='<section class="sc-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">'
       +'<div><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_billing_monthly_bill","Monthly Bill"))+'</p>'
-      +'<p class="num-tabular mt-1 text-xl font-extrabold sc-text">'+money(c.monthlyFee||0)+'</p>'
-      +'<a href="/api/customer/invoice/pdf" target="_blank" rel="noopener" class="sc-btn-secondary mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] no-underline">'+icon("receipt","h-3.5 w-3.5")+'<span data-key="sc_download_invoice_pdf">'+esc(tr("sc_download_invoice_pdf","Download Invoice PDF"))+'</span></a></div>'
-      +'<div class="sc-split-v pl-3"><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_billing_wallet","Account Wallet"))+'</p>'
-      +'<p class="num-tabular mt-1 text-xl font-extrabold sc-brand-text">'+money(wBal)+'</p>'
-      +'<label class="mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold sc-text"><input id="walletAutoRenewToggle" type="checkbox" '+(wAuto?'checked':'')+' class="h-4 w-4 accent-emerald-600"><span>'+esc(tr("sc_billing_autorenew","Auto-renew"))+'</span></label></div>'
-      +'</div>'
-      +'<div class="flex flex-wrap items-center gap-2">'
-      +(wBal>0?'<button id="walletRenewBtn" type="button" class="sc-btn-primary px-4 py-2 text-xs">'+esc(tr("sc_billing_renew_wallet","Renew from Wallet"))+'</button>':'<button id="walletRenewBtn" type="button" class="hidden"></button>')
-      +'<span id="walletAutoRenewStatus" class="text-xs sc-muted"></span><span id="walletRenewStatus" class="text-xs font-semibold sc-muted"></span>'
-      +'</div></section>';
+      +'<p class="num-tabular mt-1 text-2xl font-extrabold sc-text">'+money(c.monthlyFee||0)+'</p></div>'
+      +'<a href="/api/customer/invoice/pdf" target="_blank" rel="noopener" class="sc-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs no-underline">'+icon("receipt","h-4 w-4")+'<span data-key="sc_download_invoice_pdf">'+esc(tr("sc_download_invoice_pdf","Download Invoice PDF"))+'</span></a>'
+      +'</section>';
 
-     // 8: Billing Card 2 — Single Unified "Pay & Recharge" Card with 2-Tab Segmented Switch
-     html+='<section class="sc-card p-5 space-y-4">'
-      +'<div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-base font-extrabold sc-text">'+esc(tr("sc_billing_pay_recharge","Pay & Recharge"))+'</h2></div>'
-      +'<div class="sc-seg-wrap" role="tablist">'
-      +'<button id="billingSegDirect" type="button" class="sc-seg-btn is-active" data-billing-seg="direct">'+esc(tr("sc_billing_tab_direct","Direct Bill Pay"))+'</button>'
-      +'<button id="billingSegTopup" type="button" class="sc-seg-btn" data-billing-seg="topup">'+esc(tr("sc_billing_tab_topup","Wallet Top-Up"))+'</button>'
-      +'</div>'
-      +'<div id="billingDirectPanel" class="space-y-3">'
+     // 8: Billing Card 2 — Single Pay & Renew Bill Card
+     html+='<section class="sc-card p-5 space-y-3.5">'
+      +'<div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-base font-extrabold sc-text">'+esc(tr("sc_billing_pay_renew_card","Pay & Renew Bill"))+'</h2></div>'
       +'<p class="text-xs leading-5 sc-muted">'+esc(tr("sc_billing_auto_note","Send Money with your Reference ID — your line auto-renews in 1–2 minutes (no TrxID needed)."))+'</p>'
       +'<div class="sc-badge-good flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5"><div><p class="text-[10px] font-bold uppercase tracking-wider">'+esc(tr("sc_billing_reference_label","Your Reference ID"))+'</p><p class="mono text-sm font-extrabold">'+esc(c.username)+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-copy="'+esc(c.username)+'">'+esc(tr("sc_copy","Copy"))+'</button></div>'
       +paymentAccountList(c)
+      +billPaymentPgwHtml()
       +'<details class="border-t pt-3 sc-border">'
       +'<summary class="cursor-pointer text-xs font-bold sc-brand-text">'+esc(tr("sc_billing_trx_toggle","Didn't auto-renew after 5 min? Verify with TrxID"))+'</summary>'
-      +'<form id="renewForm" class="mt-3 flex flex-col gap-2.5 sm:flex-row"><input id="renewTrx" required class="sc-input mono flex-1 px-3 py-2 text-sm" placeholder="'+esc(tr("sc_topup_trx_placeholder","Enter your payment TrxID"))+'"><button id="renewBtn" type="submit" class="sc-btn-primary px-5 py-2.5 text-xs">'+esc(tr("sc_verify_renew_line","Verify & Renew Line"))+'</button></form><p id="renewResult" class="mt-2 text-xs font-semibold sc-muted"></p>'
-      +'</details></div>'
-      +'<div id="billingTopupPanel" class="hidden space-y-3">'
-      +'<p class="text-xs sc-muted">'+esc(tr("sc_billing_wallet_sub","Optional advance balance & auto-renew via WhatsApp OTP"))+'</p>'
-      +'<input id="walletTopupAmount" type="number" min="100" step="10" value="'+(Math.max(100,Number(c.monthlyFee)||500))+'" class="sc-input num-tabular w-full max-w-xs px-3 py-2 text-sm">'
-      +'<label class="flex items-center gap-2 text-xs sc-muted"><input id="walletTopupTerms" type="checkbox" checked class="h-4 w-4 accent-emerald-600"><span>'+esc(tr("sc_terms_agree","I agree to the payment & refund terms"))+'</span></label>'
-      +'<p id="walletTopupTermsPrompt" class="hidden text-xs font-semibold" style="color:var(--sc-danger)"></p>'
-      +'<div class="space-y-2.5">'+walletTopupPgwHtml()+'<div class="grid grid-cols-2 gap-2.5">'+walletTopupMethodsHtml(c)+'</div></div>'
-      +'</div></section>';
+      +'<form id="renewForm" class="mt-3 flex flex-col gap-2.5 sm:flex-row"><input id="renewTrx" required class="sc-input mono flex-1 px-3 py-2 text-sm" placeholder="'+esc(tr("sc_trx_placeholder","Enter your payment TrxID"))+'"><button id="renewBtn" type="submit" class="sc-btn-primary px-5 py-2.5 text-xs">'+esc(tr("sc_verify_renew_line","Verify & Renew Line"))+'</button></form><p id="renewResult" class="mt-2 text-xs font-semibold sc-muted"></p>'
+      +'</details></section>';
 
      // 9: Package Change
      html+='<section class="sc-card p-5"><h2 class="text-base font-extrabold sc-text mb-3">'+esc(tr("sc_billing_package_change","Request Package Change"))+'</h2>'
@@ -1225,13 +978,7 @@
       +(selfCarePayments.length?selfCarePayments.map((p,idx)=>'<div class="sc-kv-row"><div><p class="num-tabular text-sm font-bold sc-text">'+money(p.amount)+'</p><p class="mono text-[11px] sc-subtle">'+esc(p.trx_id||"—")+' · '+esc(date(p.created_at))+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-payment-receipt="'+idx+'">'+esc(tr("sc_view_receipt","Receipt"))+'</button></div>').join(""):'<p class="text-sm sc-muted">'+esc(tr("sc_no_payments","No payments yet."))+'</p>')
       +'</div></section>';
 
-     // 11: Wallet History (compact collapsible when empty)
-     const walletListHtml=selfCareWalletHistory.length
-      ?selfCareWalletHistory.map((h,idx)=>{const debit=h.type==="renewal_debit"||h.type==="admin_debit";return '<div class="sc-kv-row"><div><p class="num-tabular text-sm font-bold sc-text">'+(debit?"- ":"+ ")+money(h.amount)+'</p><p class="text-xs sc-muted">'+esc(receiptTypeLabel(h.type,false))+' · '+esc(date(h.createdAt))+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-wallet-receipt="'+idx+'">'+esc(tr("sc_view_receipt","Receipt"))+'</button></div>';}).join("")
-      :'<p class="text-xs sc-muted pt-2">'+esc(tr("sc_no_wallet_tx","No wallet transactions yet."))+'</p>';
-     html+='<section class="sc-card p-5">'+(selfCareWalletHistory.length?'<h2 class="text-base font-extrabold sc-text mb-2">'+esc(tr("sc_billing_wallet_history","Wallet Transactions"))+'</h2><div>'+walletListHtml+'</div>':'<details><summary class="cursor-pointer text-sm font-bold sc-muted">'+esc(tr("sc_billing_wallet_history","Wallet Transactions"))+' (0)</summary>'+walletListHtml+'</details>')+'</section>';
-
-     // 12: Support Tab
+     // 11: Support Tab
      html+='<div class="space-y-4">'
       +'<section class="sc-card p-5 sm:p-6">'
       +'<div><span class="sc-badge-good inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold">'+esc(supportTitle)+'</span><h2 class="mt-2.5 text-lg font-extrabold sc-text">'+esc(tr("sc_support_6digit_title","6-Digit Remote Router Support"))+'</h2><p class="mt-1 text-xs leading-5 sc-muted">'+esc(tr("sc_support_6digit_sub","Get fast help from our engineers without sharing your router password."))+'</p></div>'
@@ -1271,9 +1018,7 @@
      syncLiveSpeedPolling();
      $("heroPayJumpBtn")?.addEventListener("click",()=>switchDashboardTab("billing"));
      $("qaPayBtn")?.addEventListener("click",()=>switchDashboardTab("billing"));
-     $("qaBillingBtn")?.addEventListener("click",()=>switchDashboardTab("billing"));
      $("qaSupportBtn")?.addEventListener("click",()=>switchDashboardTab("support"));
-     $("qaReferBtn")?.addEventListener("click",()=>switchDashboardTab("refer"));
      $("qaSpeedBtn")?.addEventListener("click",()=>{
       const card=$("speedTestCard");
       if(card)card.scrollIntoView({behavior:"smooth",block:"center"});
@@ -1304,44 +1049,20 @@
        }
        if(st)st.textContent=pd.message||tr("sc_pppoe_refresh_ok","PPPoE connection refreshed.");
       }catch(err){if(st)st.textContent=err?.message||"Refresh failed";}
-      finally{pppBtn.disabled=false;pppBtn.textContent=tr("sc_pppoe_refresh","Refresh Connection");}
+      finally{pppBtn.disabled=false;pppBtn.textContent=tr("sc_restart_pppoe","Restart PPPoE");}
      });
      $("renewForm")?.addEventListener("submit",async e=>{e.preventDefault();await submitPayment("/api/customer/renew",{trxId:$("renewTrx").value.trim()},"renewResult","renewBtn",tr("sc_verify_renew_line","Verify & Renew Line"));});
-     document.querySelectorAll("[data-billing-seg]").forEach(btn=>btn.addEventListener("click",()=>{
-      const mode=btn.dataset.billingSeg;
-      document.querySelectorAll("[data-billing-seg]").forEach(b=>b.classList.toggle("is-active",b.dataset.billingSeg===mode));
-      $("billingDirectPanel")?.classList.toggle("hidden",mode!=="direct");
-      $("billingTopupPanel")?.classList.toggle("hidden",mode!=="topup");
-     }));
-     $("walletTopupBkashBtn")?.addEventListener("click",()=>openTopupModal("bkash"));
-     $("walletTopupNagadBtn")?.addEventListener("click",()=>openTopupModal("nagad"));
-     $("walletTopupPgwBtn")?.addEventListener("click",async()=>{
-      const terms=$("walletTopupTerms");if(terms&&!terms.checked){syncTopupTerms();return;}
-      const amtInput=$("walletTopupAmount"),promptEl=$("walletTopupTermsPrompt");
-      const amt=Number(amtInput?amtInput.value:0);
-      if(!(amt>=100)){if(promptEl){promptEl.classList.remove("hidden");promptEl.textContent="Minimum wallet top-up is ৳100.";}if(amtInput)amtInput.focus();return;}
-      const btn=$("walletTopupPgwBtn"),oldHtml=btn.innerHTML;
-      btn.disabled=true;btn.innerHTML='<span class="spinner"></span><span>Redirecting to Gateway…</span>';
+     $("billPayPgwBtn")?.addEventListener("click",async()=>{
+      const st=$("billPayPgwStatus"),btn=$("billPayPgwBtn"),oldHtml=btn?btn.innerHTML:"";
+      const amt=Number(c.monthlyFee||0);
+      if(!(amt>0)){if(st){st.classList.remove("hidden");st.textContent="Monthly bill amount is not configured.";}return;}
+      if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner"></span><span>Redirecting to Gateway…</span>';}
       try{
-       const resp=await fetch("/api/pgw/initiate",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({purpose:"wallet_topup",amount:amt})});
+       const resp=await fetch("/api/pgw/initiate",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({purpose:"bill_payment",amount:amt})});
        const data=await resp.json().catch(()=>({}));
-       if(!resp.ok||!data.success||!data.checkout_url)throw new Error(data.message||"Unable to start online top-up.");
+       if(!resp.ok||!data.success||!data.checkout_url)throw new Error(data.message||"Unable to start online payment.");
        window.location.href=data.checkout_url;
-      }catch(err){btn.disabled=false;btn.innerHTML=oldHtml;if(promptEl){promptEl.classList.remove("hidden");promptEl.textContent=err.message||"Online top-up could not be started.";}}
-     });
-     syncTopupTerms();
-     $("walletTopupTerms")?.addEventListener("change",syncTopupTerms);
-     bindWalletRenewal($("walletRenewBtn"),JSON.stringify(["wallet-renew",c.username,wallet?.planName||c.planName]));
-     $("walletAutoRenewToggle")?.addEventListener("change",async()=>{
-      const toggle=$("walletAutoRenewToggle"),status=$("walletAutoRenewStatus");if(!toggle)return;
-      const enabled=toggle.checked;toggle.disabled=true;if(status)status.textContent="Saving…";
-      try{
-       const ar=await fetch("/api/customer/wallet/auto-renew",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({enabled})});
-       const ad=await ar.json().catch(()=>({}));
-       if(!ar.ok||!ad.success)throw new Error(ad.message||"Auto-renew could not be updated.");
-       if(status)status.textContent=ad.message||(enabled?"Auto-renew from wallet is ON.":"Auto-renew from wallet is OFF.");
-      }catch(err){toggle.checked=!enabled;if(status)status.textContent=err.message||"Auto-renew could not be updated.";}
-      finally{toggle.disabled=false;}
+      }catch(err){if(btn){btn.disabled=false;btn.innerHTML=oldHtml;}if(st){st.classList.remove("hidden");st.textContent=err.message||"Online payment could not be started.";}}
      });
      document.querySelectorAll("[data-ticket-category]").forEach(chip=>chip.addEventListener("click",()=>{
       selectedTicketCategory=chip.dataset.ticketCategory;
@@ -1370,8 +1091,6 @@
       if(opt){selectedPackageId=Number(opt.dataset.packageOption);renderPackageOptions();return;}
       const payRec=e.target.closest("[data-payment-receipt]");
       if(payRec){openPaymentReceipt(payRec.dataset.paymentReceipt);return;}
-      const walRec=e.target.closest("[data-wallet-receipt]");
-      if(walRec){openWalletReceipt(walRec.dataset.walletReceipt);return;}
       const copyAcc=e.target.closest("[data-copy-account],[data-copy]");
       if(copyAcc){
        const val=copyAcc.dataset.copyAccount||copyAcc.dataset.copy||"";

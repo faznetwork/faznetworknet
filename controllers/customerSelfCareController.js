@@ -5,7 +5,6 @@ const rawSms=require("../services/rawSmsInbox");
 const mikrotikService=require("../services/mikrotikService");
 const renewalService=require("../services/renewalService");
 const customerUsageService=require("../services/customerUsageService");
-const walletService=require("../services/customerWalletService");
 const {normalizeVerificationPhone,hashVerificationCode,hashVerificationToken,safeEqualHex,verificationCodeMessage,consumeVerificationToken,VERIFICATION_CODE_TTL_MS,VERIFICATION_TOKEN_TTL_MS,VERIFICATION_MAX_SENDS_PER_HOUR,VERIFICATION_SEND_COOLDOWN_MS,VERIFICATION_MAX_ATTEMPTS}=require("./customerController");
 const {isConsumerPackage}=require("../utils/consumerPackages");
 const COOKIE="faz_customer_session",SESSION_SECONDS=43200;
@@ -31,17 +30,15 @@ async function passwordMatches(input,stored){const p=String(input??""),s=String(
 function normalizeExpiryDate(value){if(!value)return "";if(value instanceof Date){if(Number.isNaN(value.getTime()))return "";return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(value);}const raw=String(value).trim();if(/^\d{4}-\d{2}-\d{2}/.test(raw))return raw.slice(0,10);const m=raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(!m)return "";const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]),d=new Date(Date.UTC(year,month-1,day));return d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day?[String(year),String(month).padStart(2,"0"),String(day).padStart(2,"0")].join("-"):"";}
 function daysLeft(v){if(!v)return null;const d=String(v).slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return null;const t=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());return Math.ceil((Date.parse(d+"T00:00:00Z")-Date.parse(t+"T00:00:00Z"))/86400000);}
 function gb(v){return Number((Math.max(0,Number(v)||0)/1073741824).toFixed(2));}
-const WALLET_HTTP_STATUS={MIN_TOPUP:400,INVALID_AMOUNT:400,INVALID_TYPE:400,NOTE_REQUIRED:400,INVALID_IDEMPOTENCY_KEY:400,TRX_AMOUNT_MISMATCH:400,NO_PLAN_PRICE:400,TRX_NOT_FOUND:404,TRX_REFERENCE_MISMATCH:403,TRX_ALREADY_USED:409,TRX_NOT_ELIGIBLE:409,INSUFFICIENT_BALANCE:409,ROUTER_PROVISIONING_PENDING:503,WALLET_NOT_FOUND:404,OTP_REQUIRED:401,INVALID_METHOD:400};
-function walletErrorResponse(res,e){const status=WALLET_HTTP_STATUS[e?.code]||503;return res.status(status).json({success:false,message:e?.message||"Wallet request could not be completed.",code:e?.code||"WALLET_ERROR"});}
 // Resolves the logged-in PPPoE customer row for the wallet/self-care endpoints.
 // Identity is always the session subject + tenant_id, never the request body.
-async function resolveWalletCustomer(req,res){
+async function resolvePppoeCustomer(req,res){
  const s=readToken(req);
  if(!s){res.status(401).json({success:false,message:"Please sign in to view your account."});return null;}
  if(s.type!=="pppoe"){res.status(400).json({success:false,message:"This service is for PPPoE subscribers."});return null;}
  const tid=Number(s.tenantId||s.tenant_id||req.tenantId||req.tenant?.id||1);
  const q=await db.query(
-  `SELECT c.id,c.tenant_id,c.username,c.phone,c.whatsapp_phone,c.wallet_balance,c.wallet_auto_renew,c.package_name,c.profile,c.monthly_bill,c.router_mac,c.onu_mac,c.router_id,u.caller_id
+  `SELECT c.id,c.tenant_id,c.username,c.phone,c.whatsapp_phone,c.package_name,c.profile,c.monthly_bill,c.router_mac,c.onu_mac,c.router_id,u.caller_id
      FROM customers c
      LEFT JOIN pppoe_users u ON u.tenant_id=c.tenant_id AND LOWER(u.username)=LOWER(c.username)
     WHERE c.tenant_id=$2 AND LOWER(c.username)=LOWER($1)
@@ -138,13 +135,13 @@ async function profile(req,res){
    return res.json({success:true,customer:{type:"hotspot",name:s.name||p,username:routerUsername||"Pending activation",phone:p,profile,status:pending?"Pending activation":u?.disabled?"Disabled":a?"Online":status==="expired"?"Expired":"Offline",online:Boolean(a),ip:a?.address||null,uptime:a?.uptime||null,limitUptime:u?.limitUptime||raw["limit-uptime"]||v.validity||m.validityValue||null,limitBytesTotal:total,usedBytes:used,remainingBytes:Math.max(0,total-used),limitGb:total?gb(total):null,usedGb:gb(used),remainingGb:total?gb(Math.max(0,total-used)):null,price:Number(v.price||m.price||0),paymentAccounts,payments:[]}});
   }
   const tid=Number(s.tenantId||s.tenant_id||req.tenantId||req.tenant?.id||1);
-  const username=s.sub,qr=await db.query("SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.email,c.installation_address,c.area_zone,c.package_name,c.profile,c.monthly_bill,c.wallet_balance,c.phone_verified_at,c.email_verified_at,c.expiration_date,c.billing_status,c.status,c.onu_mac,p.id AS linked_plan_id,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.id,p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE p.tenant_id=c.tenant_id AND (LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name)) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE c.tenant_id=$2 AND LOWER(c.username)=LOWER($1) LIMIT 1",[username,tid]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE tenant_id=$2 AND LOWER(username)=LOWER($1) LIMIT 1",[username,tid]),u=ur.rows[0]||null;
+  const username=s.sub,qr=await db.query("SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.email,c.installation_address,c.area_zone,c.package_name,c.profile,c.monthly_bill,c.phone_verified_at,c.email_verified_at,c.expiration_date,c.billing_status,c.status,c.onu_mac,p.id AS linked_plan_id,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.id,p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE p.tenant_id=c.tenant_id AND (LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name)) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE c.tenant_id=$2 AND LOWER(c.username)=LOWER($1) LIMIT 1",[username,tid]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE tenant_id=$2 AND LOWER(username)=LOWER($1) LIMIT 1",[username,tid]),u=ur.rows[0]||null;
   if(!c&&!u)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
   const results=await Promise.allSettled([withTimeout(mikrotikService.getActiveSessions(),"PPPoE active-session lookup"),withTimeout(mikrotikService.getPppoeLiveTraffic(username),"PPPoE live-traffic lookup"),db.query("SELECT trx_id,channel,amount,status,created_at,used,matched_username FROM transactions WHERE tenant_id=$2 AND LOWER(TRIM(COALESCE(matched_username,'')))=LOWER($1) AND LOWER(TRIM(status)) IN ('paid','processed','success','completed') AND used=true ORDER BY created_at DESC LIMIT 25",[username,tid]),c?.id?db.query("SELECT 1 FROM customer_identity_media WHERE customer_id=$1 AND slot='photo' LIMIT 1",[c.id]):Promise.resolve({rows:[]})]);
   const sessions=results[0].status==="fulfilled"?results[0].value:[],live=(Array.isArray(sessions)?sessions:[]).find(x=>String(x.username||"").toLowerCase()===username.toLowerCase())||null,traffic=results[1].status==="fulfilled"?results[1].value:null,expiry=normalizeExpiryDate(c?.expiration_date)||normalizeExpiryDate(u?.expiry_date)||null,remaining=daysLeft(expiry),payments=results[2].status==="fulfilled"?results[2].value.rows:[],latestPayment=payments[0]||null,storedBilling=String(c?.billing_status||u?.billing_status||"").trim().toLowerCase(),latestPaymentStatus=String(latestPayment?.status||"").trim().toLowerCase(),billingStatus=["paid","processed","success","completed"].includes(latestPaymentStatus)?"paid":storedBilling||"unpaid";
   const hasPhoto=results[3]&&results[3].status==="fulfilled"&&Array.isArray(results[3].value.rows)&&results[3].value.rows.length>0;
   const status=remaining!==null&&remaining<0?"Expired":(c?.status==="inactive"||u?.disabled?"Suspended":live?"Active":"Offline");
-  const paymentAccounts=await readMfsAccounts();return res.json({success:true,customer:{type:"pppoe",name:s.name||c?.full_name||username,username,phone:c?.phone||u?.phone||s.phone||null,status,online:Boolean(live),ip:traffic?.ip||live?.address||null,uptime:traffic?.uptime||live?.uptime||null,profile:clean(c?.profile||u?.profile||c?.linked_profile_name,100),planName:clean(c?.linked_plan_name||c?.package_name||c?.profile||u?.profile,120),packageId:c?.linked_plan_id||null,macLocked:Boolean(u?.caller_id||c?.router_mac),lockedMac:clean(u?.caller_id||c?.router_mac||"",100)||null,liveMac:clean(traffic?.mac||live?.callerId||"",100)||null,onuMac:clean(c?.onu_mac||"",100)||null,rateLimit:clean(c?.linked_rate_limit||"",100),packageDurationMonths:Number(c?.linked_duration_months||0),monthlyFee:Number(c?.monthly_bill??c?.linked_price??0),walletBalance:Number(c?.wallet_balance??0),expiryDate:expiry,remainingDays:remaining,billingStatus:clean(billingStatus,30),photoUrl:hasPhoto?"/api/customer/photo":null,verified:Boolean(c?.phone_verified_at),phoneVerifiedAt:c?.phone_verified_at||null,email:c?.email||null,whatsappPhone:c?.whatsapp_phone||c?.phone||u?.phone||null,address:c?.installation_address||null,areaZone:c?.area_zone||null,downloadMbps:Number(traffic?.txBitsPerSecond||0)/1000000,uploadMbps:Number(traffic?.rxBitsPerSecond||0)/1000000,bytesIn:Number(traffic?.downloadBytes??traffic?.bytesOut??0),bytesOut:Number(traffic?.uploadBytes??traffic?.bytesIn??0),paymentAccounts,payments}});
+  const paymentAccounts=await readMfsAccounts();return res.json({success:true,customer:{type:"pppoe",name:s.name||c?.full_name||username,username,phone:c?.phone||u?.phone||s.phone||null,status,online:Boolean(live),ip:traffic?.ip||live?.address||null,uptime:traffic?.uptime||live?.uptime||null,profile:clean(c?.profile||u?.profile||c?.linked_profile_name,100),planName:clean(c?.linked_plan_name||c?.package_name||c?.profile||u?.profile,120),packageId:c?.linked_plan_id||null,macLocked:Boolean(u?.caller_id||c?.router_mac),lockedMac:clean(u?.caller_id||c?.router_mac||"",100)||null,liveMac:clean(traffic?.mac||live?.callerId||"",100)||null,onuMac:clean(c?.onu_mac||"",100)||null,rateLimit:clean(c?.linked_rate_limit||"",100),packageDurationMonths:Number(c?.linked_duration_months||0),monthlyFee:Number(c?.monthly_bill??c?.linked_price??0),expiryDate:expiry,remainingDays:remaining,billingStatus:clean(billingStatus,30),photoUrl:hasPhoto?"/api/customer/photo":null,verified:Boolean(c?.phone_verified_at),phoneVerifiedAt:c?.phone_verified_at||null,email:c?.email||null,whatsappPhone:c?.whatsapp_phone||c?.phone||u?.phone||null,address:c?.installation_address||null,areaZone:c?.area_zone||null,downloadMbps:Number(traffic?.txBitsPerSecond||0)/1000000,uploadMbps:Number(traffic?.rxBitsPerSecond||0)/1000000,bytesIn:Number(traffic?.downloadBytes??traffic?.bytesOut??0),bytesOut:Number(traffic?.uploadBytes??traffic?.bytesIn??0),paymentAccounts,payments}});
  }catch(e){console.error("[Customer self-care profile]",e);return res.status(503).json({success:false,message:"Unable to load live account data right now."});}
 }
 async function renew(req,res){
@@ -191,36 +188,6 @@ async function renew(req,res){
   return res.status(503).json({success:false,message:"Payment verification or renewal could not be completed. Please retry with your transaction ID."});
  }
 }
-async function getWallet(req,res){
- res.set("Cache-Control","no-store, private");
- try{
-  const resolved=await resolveWalletCustomer(req,res);
-  if(!resolved)return;
-  const {customer}=resolved;
-  const paymentController=require("./paymentController");
-  const pkg=await paymentController.getCustomerPackage(customer.username);
-  const planPrice=pkg?Number(pkg.price||0):0;
-  const balance=Number(customer.wallet_balance||0);
-  const history=await walletService.getHistory(customer.id,50);
-  return res.json({success:true,wallet:{balance,currency:"BDT",planPrice,planName:pkg?(clean(pkg.plan_name||"",120)||null):null,canRenew:planPrice>0&&balance>=planPrice,autoRenew:customer.wallet_auto_renew===true},history});
- }catch(e){console.error("[Customer self-care wallet]",e);return res.status(503).json({success:false,message:"Unable to load your wallet right now."});}
-}
-
-// Opt-in auto-renew from wallet. The logged-in customer toggles their own
-// preference only; the hourly expiry cron reads it before expiring a line.
-async function setWalletAutoRenew(req,res){
- res.set("Cache-Control","no-store, private");
- try{
-  const resolved=await resolveWalletCustomer(req,res);
-  if(!resolved)return;
-  const {customer}=resolved;
-  const enabled=req.body&&req.body.enabled;
-  if(typeof enabled!=="boolean")return res.status(400).json({success:false,message:"enabled must be true or false."});
-  await db.query("UPDATE customers SET wallet_auto_renew=$1,updated_at=NOW() WHERE id=$2",[enabled,customer.id]);
-  return res.json({success:true,autoRenew:enabled,message:enabled?"Auto-renew from wallet is ON. Your plan will renew from your wallet balance when it expires, if it covers the plan fee.":"Auto-renew from wallet is OFF."});
- }catch(e){console.error("[Customer self-care wallet auto-renew]",e);return res.status(503).json({success:false,message:"Auto-renew could not be updated right now."});}
-}
-
 // Customer-facing support tickets: the 5 issue categories a PPPoE subscriber
 // can report from Self-Care. The ticket title is the category label so the
 // admin list reads plainly; the category value is what the admin filter uses.
@@ -234,7 +201,7 @@ const CUSTOMER_TICKET_CATEGORIES={
 async function createSupportTicket(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const category=String(req.body?.category||"").trim().toLowerCase();
@@ -249,7 +216,7 @@ async function createSupportTicket(req,res){
 async function listSupportTickets(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const result=await db.query("SELECT id,category,description,status,admin_note,created_at,updated_at FROM support_tickets WHERE customer_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 50",[customer.id,customer.tenant_id]);
@@ -264,7 +231,7 @@ async function listSupportTickets(req,res){
 async function listPackages(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const result=await db.query("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages WHERE tenant_id=$1 ORDER BY price ASC",[customer.tenant_id]);
@@ -280,7 +247,7 @@ async function listPackages(req,res){
 async function createPackageChangeRequest(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const requestedPackageId=Number(String(req.body?.requestedPackageId||req.body?.requested_package_id||"").trim());
@@ -314,7 +281,7 @@ async function createPackageChangeRequest(req,res){
 async function listPackageChangeRequests(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const result=await db.query("SELECT r.id,r.customer_id,r.current_package_id,r.requested_package_id,r.note,r.status,r.admin_note,r.reviewed_at,r.created_at,r.updated_at,cp.plan_name AS current_plan_name,cp.price AS current_price,rp.plan_name AS requested_plan_name,rp.price AS requested_price,rp.rate_limit AS requested_rate_limit FROM package_change_requests r LEFT JOIN packages cp ON cp.id=r.current_package_id LEFT JOIN packages rp ON rp.id=r.requested_package_id WHERE r.customer_id=$1 ORDER BY r.created_at DESC LIMIT 50",[customer.id]);
@@ -328,7 +295,7 @@ async function listPackageChangeRequests(req,res){
 async function createMacResetRequest(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const token=String(req.body?.verificationToken||req.body?.verification_token||"").trim();
@@ -352,7 +319,7 @@ async function createMacResetRequest(req,res){
 async function listMacResetRequests(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const result=await db.query("SELECT id,customer_id,note,status,admin_note,reviewed_at,created_at,updated_at FROM mac_reset_requests WHERE customer_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 50",[customer.id,customer.tenant_id]);
@@ -372,7 +339,7 @@ async function listMacResetRequests(req,res){
 async function sendCustomerOtp(req,res,channel){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const target=normalizeVerificationPhone(customer.whatsapp_phone||customer.phone);
@@ -419,7 +386,7 @@ async function sendCustomerOtp(req,res,channel){
 async function verifyCustomerOtp(req,res,channel){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const code=String(req.body?.code||"").trim();
@@ -444,72 +411,9 @@ async function verifyCustomerOtp(req,res,channel){
   return res.json({success:true,verificationToken:token,expiresInSeconds:VERIFICATION_TOKEN_TTL_MS/1000});
  }catch(e){console.error("[Customer self-care OTP verify:"+channel+"]",e);return res.status(503).json({success:false,message:"Verification could not be completed right now."});}
 }
-// Wallet top-up OTP (channel "whatsapp") and MAC reset OTP (channel
-// "mac_reset") share the send/verify flow above; only the channel differs.
-async function sendWalletOtp(req,res){return sendCustomerOtp(req,res,"whatsapp");}
-async function verifyWalletOtp(req,res){return verifyCustomerOtp(req,res,"whatsapp");}
+// MAC reset OTP (channel "mac_reset").
 async function sendMacResetOtp(req,res){return sendCustomerOtp(req,res,"mac_reset");}
 async function verifyMacResetOtp(req,res){return verifyCustomerOtp(req,res,"mac_reset");}
-async function topupWallet(req,res){
- res.set("Cache-Control","no-store, private");
- try{
-  const resolved=await resolveWalletCustomer(req,res);
-  if(!resolved)return;
-  const {customer}=resolved;
-  const trxId=clean(req.body?.trxId||req.body?.trx_id,100);
-  const rawAmount=req.body?.amount;
-  if(!trxId||rawAmount===undefined||rawAmount===null||String(rawAmount).trim()==="")return res.status(400).json({success:false,message:"TrxID and amount are required."});
-  // method = MFS provider (bkash/nagad); channel = payment kind
-  // (send_money/cash_in). Backward compat: a method of 'send_money' or
-  // 'cash_in' with no channel is the channel; no channel + bkash/nagad
-  // method defaults to the old Send Money-only behaviour.
-  const rawMethod=String(req.body?.method||"").trim().toLowerCase();
-  const rawChannel=String(req.body?.channel||"").trim().toLowerCase();
-  let method=null,channel=null;
-  if(rawChannel==="send_money"||rawChannel==="cash_in"){
-   channel=rawChannel;
-   method=(rawMethod==="bkash"||rawMethod==="nagad")?rawMethod:null;
-  }else if(rawMethod==="send_money"||rawMethod==="cash_in"){
-   channel=rawMethod;
-  }else{
-   channel="send_money";
-   method=(rawMethod==="bkash"||rawMethod==="nagad")?rawMethod:null;
-  }
-  if(rawMethod&&!["bkash","nagad","send_money","cash_in"].includes(rawMethod))return res.status(400).json({success:false,code:"INVALID_METHOD",message:"Payment method must be bKash or Nagad."});
-  if(rawChannel&&rawChannel!=="send_money"&&rawChannel!=="cash_in")return res.status(400).json({success:false,code:"INVALID_METHOD",message:"Payment channel must be Send Money or Cash In."});
-  // OTP gate (BOTH channels): the token is consumed server-side against the
-  // logged-in customer's own WhatsApp number + customer id. A missing,
-  // expired, already-used or wrong-customer token never reaches the wallet.
-  const token=String(req.body?.verificationToken||req.body?.verification_token||"").trim();
-  const target=normalizeVerificationPhone(customer.whatsapp_phone||customer.phone);
-  const otpOk=token&&target?await consumeVerificationToken(db,{channel:"whatsapp",target,token,customerId:customer.id}):false;
-  if(!otpOk)return res.status(401).json({success:false,code:"OTP_REQUIRED",message:"Verify your WhatsApp number first. Send the code and enter it before topping up."});
-  if(channel==="cash_in"){
-   const result=await walletService.topupWithCashIn({customerId:customer.id,trxId,amount:Number(rawAmount),method,createdBy:"self-care:"+customer.username});
-   if(result.pending)return res.json({success:true,pending:true,requestId:result.requestId,trxId:result.trxId,amount:result.amount,method:result.method,channel:result.channel,message:"We received your TrxID. Your payment has not arrived in our SMS logs yet, so it is pending admin approval. Your wallet will be credited after approval — no action needed from you."});
-   return res.json({success:true,pending:false,replayed:result.replayed,balance:result.balanceAfter,amount:result.amount,ledgerId:result.ledgerId,message:result.replayed?"This TrxID was already credited to your wallet.":"Wallet topped up by ৳"+Number(result.amount).toFixed(2)+". New balance: ৳"+Number(result.balanceAfter).toFixed(2)+"."});
-  }
-  const result=await walletService.topupWithTrx({customerId:customer.id,trxId,amount:Number(rawAmount),createdBy:"self-care:"+customer.username});
-  return res.json({success:true,pending:false,replayed:result.replayed,balance:result.balanceAfter,amount:result.amount,ledgerId:result.ledgerId,message:result.replayed?"This TrxID was already credited to your wallet.":"Wallet topped up by ৳"+Number(result.amount).toFixed(2)+". New balance: ৳"+Number(result.balanceAfter).toFixed(2)+"."});
- }catch(e){console.error("[Customer self-care wallet top-up]",e);return walletErrorResponse(res,e);}
-}
-async function renewWallet(req,res){
- res.set("Cache-Control","no-store, private");
- try{
-  const resolved=await resolveWalletCustomer(req,res);
-  if(!resolved)return;
-  const {customer}=resolved;
-  const suppliedKey=String(req.headers["idempotency-key"]||req.body?.idempotencyKey||req.body?.idempotency_key||"").trim();
-  const idempotencyKey=suppliedKey||crypto.randomUUID();
-  const result=await walletService.renewWithWallet({customerId:customer.id,idempotencyKey,createdBy:"self-care:"+customer.username});
-  return res.json({success:true,replayed:result.replayed,newExpiration:result.newExpiration,balance:result.balanceAfter,price:result.price,planName:result.planName});
- }catch(e){
-  console.error("[Customer self-care wallet renewal]",e);
-  if(e?.code==="ROUTER_PROVISIONING_PENDING")return res.status(503).json({success:false,code:"RENEWAL_PROVISIONING_PENDING",charged:true,stage:e.stage,newExpiration:e.newExpiration||null,balance:e.balanceAfter??null,message:"Wallet charged and renewal recorded. Router provisioning is pending; retry this request to finish without charging again."});
-  if (["INSUFFICIENT_BALANCE","NO_PLAN_PRICE","WALLET_NOT_FOUND","INVALID_IDEMPOTENCY_KEY"].includes(e.code)) return res.status(WALLET_HTTP_STATUS[e.code] ?? 400).json({success:false,charged:false,message:e.message,code:e.code});
-  return walletErrorResponse(res,e);
- }
-}
 async function usage(req,res){
  res.set("Cache-Control","no-store, private");
  const s=readToken(req);if(!s)return res.status(401).json({success:false,message:"Please sign in to view your account."});
@@ -554,7 +458,7 @@ async function photo(req,res){
 async function getReferrals(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const referralService=require("../services/referralService");
@@ -564,7 +468,7 @@ async function getReferrals(req,res){
 }
 async function downloadInvoicePdf(req,res){
  res.set("Cache-Control","no-store, private");
- const resolved=await resolveWalletCustomer(req,res);
+ const resolved=await resolvePppoeCustomer(req,res);
  if(!resolved)return;
  try{
   const {loadCustomerForInvoice,loadLatestQualifyingPayment}=require("./customerController");
@@ -586,7 +490,7 @@ async function downloadInvoicePdf(req,res){
 }
 async function downloadReceiptPdf(req,res){
  res.set("Cache-Control","no-store, private");
- const resolved=await resolveWalletCustomer(req,res);
+ const resolved=await resolvePppoeCustomer(req,res);
  if(!resolved)return;
  try{
   const {loadTransactionReceipt,loadCustomerForInvoice}=require("./customerController");
@@ -658,7 +562,7 @@ async function findCustomerLinkedOnu(customer){
 async function getOnuStatus(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const onu=await findCustomerLinkedOnu(customer).catch(()=>null);
@@ -688,7 +592,7 @@ async function getOnuStatus(req,res){
 async function runCustomerOnuAction(req,res,kind){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const actionKey=kind==="reset"?"onu_reset":"onu_reboot";
@@ -741,7 +645,7 @@ async function resetCustomerOnu(req,res){return runCustomerOnuAction(req,res,"re
 async function refreshPppoeSession(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const cooldownSec=COOLDOWN_SECONDS.pppoe_refresh;
@@ -777,7 +681,7 @@ async function refreshPppoeSession(req,res){
 async function getLiveSpeed(req,res){
  res.set("Cache-Control","no-store, private");
  try{
-  const resolved=await resolveWalletCustomer(req,res);
+  const resolved=await resolvePppoeCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
   const mt=hardwareDepsOverride.mikrotikService||mikrotikService;
@@ -804,7 +708,7 @@ async function speedtestPing(req,res){
 }
 async function speedtestDownload(req,res){
  res.set("Cache-Control","no-store, private");
- const resolved=await resolveWalletCustomer(req,res);
+ const resolved=await resolvePppoeCustomer(req,res);
  if(!resolved)return;
  const {customer}=resolved;
  const cd=checkCooldown(customer.tenant_id,customer.id,"speedtest",COOLDOWN_SECONDS.speedtest);
@@ -827,7 +731,7 @@ async function speedtestDownload(req,res){
 }
 async function speedtestUpload(req,res){
  res.set("Cache-Control","no-store, private");
- const resolved=await resolveWalletCustomer(req,res);
+ const resolved=await resolvePppoeCustomer(req,res);
  if(!resolved)return;
  const cl=Number(req.headers["content-length"]);
  if(Number.isFinite(cl)&&cl>SPEEDTEST_MAX_UPLOAD_BYTES){
@@ -864,4 +768,4 @@ async function speedtestUpload(req,res){
   });
  });
 }
-module.exports={login,logout,profile,renew,usage,photo,getWallet,downloadInvoicePdf,downloadReceiptPdf,setWalletAutoRenew,getReferrals,createSupportTicket,listSupportTickets,listPackages,createPackageChangeRequest,listPackageChangeRequests,createMacResetRequest,listMacResetRequests,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,sendMacResetOtp,verifyMacResetOtp,getOnuStatus,rebootCustomerOnu,resetCustomerOnu,refreshPppoeSession,getLiveSpeed,speedtestPing,speedtestDownload,speedtestUpload,readToken,issueToken,_testHelpers:{actionCooldowns,classifySignalHealth,setHardwareDeps}};
+module.exports={login,logout,profile,renew,usage,photo,downloadInvoicePdf,downloadReceiptPdf,getReferrals,createSupportTicket,listSupportTickets,listPackages,createPackageChangeRequest,listPackageChangeRequests,createMacResetRequest,listMacResetRequests,sendMacResetOtp,verifyMacResetOtp,getOnuStatus,rebootCustomerOnu,resetCustomerOnu,refreshPppoeSession,getLiveSpeed,speedtestPing,speedtestDownload,speedtestUpload,readToken,issueToken,_testHelpers:{actionCooldowns,classifySignalHealth,setHardwareDeps}};

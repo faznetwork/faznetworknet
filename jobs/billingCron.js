@@ -108,58 +108,6 @@ async function runExpiryWarnings(){
 // The charge itself is atomic + idempotent inside renewWithWallet
 // (advisory lock + FOR UPDATE + idempotency key), so a customer can never
 // be double-charged by two cron runs.
-async function tryWalletAutoRenew(customer){
-  const companyName=await require("../services/tenantBrand").getTenantCompanyName();
-  const expiryDate=require("../services/renewalService").normalizeDate(customer.expiration_date);
-  const paymentController=require("../controllers/paymentController");
-  let pkg=null;
-  try{pkg=await paymentController.getCustomerPackage(customer.username);}catch(_){pkg=null;}
-  const price=Number((pkg&&pkg.price)||customer.monthly_bill||0);
-  const balance=Number(customer.wallet_balance||0);
-  if(!Number.isFinite(price)||price<=0){
-    console.log("[BILLING EXPIRATION] Auto-renew skipped for "+customer.username+": no plan price.");
-    return false;
-  }
-  if(balance<price){
-    console.log("[BILLING EXPIRATION] Auto-renew skipped for "+customer.username+": wallet ৳"+balance.toFixed(2)+" below plan fee ৳"+price.toFixed(2)+".");
-    return false;
-  }
-  const walletService=require("../services/customerWalletService");
-  let result;
-  try{
-    result=await walletService.renewWithWallet({customerId:customer.id,idempotencyKey:"auto-renew:"+customer.id+":"+expiryDate,createdBy:"billing-cron:auto-renew"});
-  }catch(error){
-    if(error&&error.code==="ROUTER_PROVISIONING_PENDING"&&error.charged===true){
-      // The charge stands and the DB renewal is done — never expire a
-      // paying customer, and never re-charge on the next run.
-      console.warn("[BILLING EXPIRATION] Auto-renew charged but router provisioning is pending for "+customer.username+"; customer stays renewed, expiry skipped.");
-      await logAuditAction({customerId:customer.id,adminId:"billing-cron",action:"AUTO_RENEW",details:{message:"Auto-renewed from wallet; router provisioning pending",username:customer.username,amount:price,newExpiration:error.newExpiration||null,balanceAfter:error.balanceAfter||null,routerPending:true},ipAddress:null});
-      await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"renewal",req:null});
-      return true;
-    }
-    if(error&&(error.code==="INSUFFICIENT_BALANCE"||error.code==="NO_PLAN_PRICE"||error.code==="WALLET_NOT_FOUND")){
-      console.log("[BILLING EXPIRATION] Auto-renew did not charge "+customer.username+": "+(error.message||error.code)+". Expiring normally.");
-      return false;
-    }
-    console.error("[BILLING EXPIRATION] Auto-renew failed for "+customer.username+":",error&&error.message||error);
-    return false;
-  }
-  // Success: WhatsApp confirmation (best-effort; a delivery failure never
-  // undoes the renewal) + audit.
-  const whatsappService=require("../services/whatsappService");
-  const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"renewal",req:null});
-  const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
-  const message=companyName+": Your "+(result.planName||customer.package_name||"plan")+" plan was auto-renewed from your wallet. Amount charged: ৳"+Number(result.price||price).toFixed(2)+". New expiry: "+String(result.newExpiration||"").slice(0,10)+". Wallet balance: ৳"+Number(result.balanceAfter||0).toFixed(2)+". Thank you!"+pdfSuffix;
-  try{
-    await whatsappService.sendMessage({to:customer.phone,message,event:"wallet_auto_renew",userType:"pppoe"});
-  }catch(waError){
-    console.warn("[BILLING EXPIRATION] Auto-renew WhatsApp confirmation failed for "+customer.username+":",waError&&waError.message||waError);
-  }
-  await logAuditAction({customerId:customer.id,adminId:"billing-cron",action:"AUTO_RENEW",details:{message:"Auto-renewed from wallet",username:customer.username,amount:Number(result.price||price),planName:result.planName||customer.package_name||null,newExpiration:result.newExpiration||null,balanceAfter:result.balanceAfter||null,replayed:result.replayed||false},ipAddress:null});
-  console.log("[BILLING EXPIRATION] Auto-renewed "+customer.username+" from wallet to "+String(result.newExpiration||"").slice(0,10)+".");
-  return true;
-}
-
 async function runBillingExpiration(){
   const tenantId=require("../services/tenantContext").requireTenantId();
   const startedAt=Date.now();
@@ -215,12 +163,6 @@ async function runBillingExpiration(){
     const addIssue=(customer,reason,liveSecret)=>{if(issues.length<50)issues.push({username:customer.username,expiration_date:String(customer.expiration_date||"").slice(0,10),status:customer.status,reason,live_profile:liveSecret?String(liveSecret.profile||""):null,live_remote_address:liveSecret?String(liveSecret.remoteAddress||liveSecret["remote-address"]||""):null});};
     for(const customer of q.rows){
       try{
-        // Opt-in auto-renew from wallet: if the customer opted in and the
-        // wallet covers the plan fee, renew with the wallet instead of
-        // expiring the line. This runs BEFORE any router mutation.
-        if(customer.wallet_auto_renew===true){
-          if(await tryWalletAutoRenew(customer)){renewed++;continue;}
-        }
         const overridden=customer.billing_expiry_override===true;
         const alreadyExpired=String(customer.status||"").trim().toLowerCase()==="expired";
         if(overridden){

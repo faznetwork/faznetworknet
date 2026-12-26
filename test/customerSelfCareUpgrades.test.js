@@ -284,18 +284,23 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.doesNotMatch(view, /\bslate-\d+\b/, 'customer-dashboard.ejs must have 0 slate-* classes');
   assert.doesNotMatch(view, /\bbg-blue-\d+\b/, 'customer-dashboard.ejs must have 0 bg-blue-* classes');
 
-  // Deep Forest Emerald + Warm Stone light mode + Forest-Charcoal dark mode tokens
-  assert.ok(view.includes('#fafaf9') && view.includes('#1c1917') && view.includes('#065f46'), 'Deep Forest Emerald & Warm-Stone light palette present');
-  assert.ok(view.includes('#0d1511') && view.includes('#121d17') && view.includes('#52c496'), 'Forest-charcoal dark palette present');
+  // Obsidian Charcoal + Warm Stone light mode + Forest-Charcoal dark mode tokens
+  assert.ok(view.includes('#fafaf9') && view.includes('#1c1917') && view.includes('#18181b') && view.includes('#27272a'), 'Obsidian Charcoal & Warm-Stone light palette present');
+  assert.ok(view.includes('#0d1511') && view.includes('#121d17') && view.includes('#e8c87e'), 'Forest-charcoal dark palette & warm-gold accents present');
 
   // Dynamic branding & 4-tab structure
   assert.ok(view.includes('isRootTenant') && view.includes('FAZ Care Support'), 'Dynamic FAZ Care Support branding present');
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v11 & unified billing / default bn
-  assert.ok(sw.includes('faz-selfcare-shell-v11'), 'sw.js bumped to faz-selfcare-shell-v11');
-  assert.ok(view.includes('billingDirectPanel') && view.includes('billingTopupPanel'), 'Unified 2-tab Pay & Recharge card present');
+  // Service worker v12 & single Pay & Renew Bill / zero customer wallet / default bn
+  assert.ok(sw.includes('faz-selfcare-shell-v12'), 'sw.js bumped to faz-selfcare-shell-v12');
+  assert.ok(!view.includes('/api/customer/wallet') && !view.includes('topupModal') && !view.includes('billingTopupPanel'), 'Customer Self-Care Wallet UI and endpoints removed');
+  assert.ok(view.includes('grid-cols-3') && view.includes('qaPayBtn') && view.includes('qaOnuResetBtn') && !view.includes('qaBillingBtn') && !view.includes('qaReferBtn'), 'Quick-Action Grid tightened to 3x2 (6 icons)');
+  assert.ok(view.includes('sc_restart_pppoe'), 'PPPoE session action labeled Restart PPPoE');
+  const enJson = JSON.parse(fs.readFileSync(path.join(root, 'public', 'locales', 'en.json'), 'utf8'));
+  const bnJson = JSON.parse(fs.readFileSync(path.join(root, 'public', 'locales', 'bn.json'), 'utf8'));
+  assert.deepEqual(Object.keys(enJson).sort(), Object.keys(bnJson).sort(), 'en.json and bn.json must maintain 100% key parity');
   assert.ok(view.includes('localStorage.getItem("faz_lang")'), 'Customer dashboard defaults to bn when no saved preference exists');
   assert.ok(view.includes('/downloads/faz-care.apk'), 'customer-dashboard.ejs must link /downloads/faz-care.apk for browser fallback');
   assert.ok(!view.includes('cdn.tailwindcss.com'), 'customer-dashboard.ejs must not depend on cdn.tailwindcss.com');
@@ -330,7 +335,7 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(!view.includes('totalReferred') && !view.includes('totalBonus'), 'loadReferralCard must not read totalReferred/totalBonus');
   assert.ok(!view.includes('window.confirm('), 'must have 0 window.confirm calls (use 2-tap confirm)');
   assert.ok(view.includes('/api/customer/invoice/pdf') && view.includes('c.photoUrl'), 'must include Invoice PDF download and c.photoUrl avatar');
-  assert.ok(view.includes('/api/customer/wallet/otp/send') && view.includes('/api/customer/wallet/otp/verify'), 'must include 3-step WhatsApp OTP top-up flow');
+  assert.ok(view.includes('purpose:"bill_payment"'), 'must support direct bill_payment PGW checkout');
   assert.ok(view.includes('FazCareNative') && view.includes('openRemoteSupport'), 'must include FazCareNative.openRemoteSupport hook');
 
   // Verify EJS renders cleanly for both root tenant and SaaS tenant

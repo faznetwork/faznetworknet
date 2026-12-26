@@ -572,51 +572,6 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
       await require("../services/saasBillingService").markInvoicePaid(invoiceId, {
         method: `pgw_${locked.provider}`, ref: safeGatewayTrx, amountCents
       }, { client });
-    } else if (locked.purpose === "wallet_topup") {
-      const custRes = await client.query(
-        "SELECT id, username, phone, wallet_balance FROM customers WHERE id = $1 FOR UPDATE",
-        [locked.customer_id]
-      );
-      const customer = custRes.rows[0];
-      if (!customer) {
-        throw Object.assign(new Error("Customer not found for wallet top-up."), { code: "CUSTOMER_NOT_FOUND" });
-      }
-      const prevCents = moneyCents(customer.wallet_balance || 0);
-      const nextDecimal = centsToDecimal(prevCents + amountCents);
-
-      const upd = await client.query(
-        "UPDATE customers SET wallet_balance = $1::numeric, updated_at = NOW() WHERE id = $2 AND wallet_balance = $3::numeric RETURNING wallet_balance",
-        [nextDecimal, customer.id, centsToDecimal(prevCents)]
-      );
-      if (upd.rowCount !== 1) {
-        throw Object.assign(new Error("Concurrent wallet update conflict."), { code: "WALLET_CONFLICT" });
-      }
-
-      await client.query(
-        `INSERT INTO customer_wallet_transactions
-           (customer_id, type, amount, balance_after, reference_trx_id, note, created_by, idempotency_key)
-         VALUES ($1, 'topup', $2::numeric, $3::numeric, $4, $5, $6, $7)`,
-        [
-          customer.id,
-          amountDecimal,
-          nextDecimal,
-          safeGatewayTrx,
-          `Online PGW top-up via ${locked.provider} (${safeGatewayTrx})`,
-          `pgw:${locked.provider}`,
-          `pgw:${locked.tran_id}`
-        ]
-      );
-
-      await client.query(
-        `INSERT INTO transactions
-           (channel, trx_id, sender_phone, amount, status, matched_username, service_type, claim_flow, used, claimed_at, claimed_by)
-         VALUES ($1, $2, $3, $4::numeric, 'PAID', $5, 'pppoe', 'wallet', TRUE, NOW(), $5)`,
-        [channel, txLedgerTrxId, customer.phone || null, amountDecimal, customer.username]
-      );
-
-      postCommitEffects.referredCustomerId = Number(customer.id);
-      postCommitEffects.paymentAmount = amountNumber;
-      postCommitEffects.glEntry = { kind: "wallet_topup", sourceId: "pgw:" + locked.tran_id, amount: amountNumber, channel, tenantId: locked.tenant_id };
     } else if (locked.purpose === "bill_payment") {
       const tenant = require("../services/tenantContext").requireTenantId();
       if (Number(locked.tenant_id) !== tenant) throw new Error("Invalid payment tenant");

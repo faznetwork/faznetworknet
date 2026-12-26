@@ -275,7 +275,7 @@ test("aamarpay provider initiates jsonpost checkout and verifies via trxcheck AP
   };
 
   const config = { sandbox: true, storeId: "aamarpaytest", signatureKey: "sigkey" };
-  const session = { tran_id: "PGW-AAM-1", amount: "300.00", purpose: "wallet_topup" };
+  const session = { tran_id: "PGW-AAM-1", amount: "300.00", purpose: "bill_payment" };
   const callbackUrls = pgw.buildCallbackUrls("https://isp.example.com", "aamarpay", "PGW-AAM-1");
 
   const init = await aamarpayProvider.initiateCheckout({ session, config, callbackUrls, fetchImpl: fetchMock });
@@ -289,121 +289,6 @@ test("aamarpay provider initiates jsonpost checkout and verifies via trxcheck AP
   });
   assert.equal(verified.verified, true);
   assert.equal(verified.gatewayTrxId, "AAMPG-555");
-});
-
-test("fulfillVerifiedPgwSession enforces FOR UPDATE + credited_at idempotency and triggers referral bonus once", async () => {
-  const state = {
-    session: {
-      id: 10, tenant_id: 1, currency: "BDT",
-      tran_id: "PGW-IDEM-1",
-      provider: "sslcommerz",
-      purpose: "wallet_topup",
-      customer_id: 7,
-      package_id: null,
-      mac_address: null,
-      amount: "500.00",
-      status: "pending",
-      credited_at: null,
-      gateway_payment_id: "VAL-1",
-      gateway_trx_id: null,
-      gateway_payload: { initMeta: { returnOrigin: "selfcare" } }
-    },
-    customer: {
-      id: 7,
-      username: "user1007",
-      phone: "01712345678",
-      wallet_balance: "150.00"
-    },
-    walletLedger: [],
-    transactions: [],
-    referralCalls: []
-  };
-
-  const fakeClient = {
-    async query(sql, params) {
-      if (sql.includes("FROM pgw_checkout_sessions WHERE tran_id = $1 FOR UPDATE")) {
-        return { rows: [{ ...state.session }] };
-      }
-      if (sql.includes("FROM customers WHERE id = $1 FOR UPDATE")) {
-        return { rows: [{ ...state.customer }] };
-      }
-      if (sql.startsWith("UPDATE customers SET wallet_balance")) {
-        if (state.customer.wallet_balance !== params[2]) return { rowCount: 0, rows: [] };
-        state.customer.wallet_balance = params[0];
-        return { rowCount: 1, rows: [{ wallet_balance: params[0] }] };
-      }
-      if (sql.includes("INSERT INTO customer_wallet_transactions")) {
-        state.walletLedger.push({
-          customer_id: params[0],
-          amount: params[1],
-          balance_after: params[2],
-          reference_trx_id: params[3],
-          idempotency_key: params[6]
-        });
-        return { rowCount: 1, rows: [{ id: state.walletLedger.length }] };
-      }
-      if (sql.includes("INSERT INTO transactions")) {
-        state.transactions.push({ channel: params[0], trx_id: params[1], amount: params[3] });
-        return { rowCount: 1, rows: [{ id: state.transactions.length }] };
-      }
-      if (sql.includes("UPDATE pgw_checkout_sessions") && sql.includes("status = 'completed'")) {
-        state.session.status = "completed";
-        state.session.credited_at = new Date().toISOString();
-        state.session.gateway_payment_id = params[1] || state.session.gateway_payment_id;
-        state.session.gateway_trx_id = params[2];
-        state.session.gateway_payload = JSON.parse(params[3]);
-        return { rowCount: 1, rows: [{ ...state.session }] };
-      }
-      throw new Error("Unhandled SQL in fakeClient: " + sql);
-    }
-  };
-
-  const fakeDb = {
-    async withTransaction(fn) {
-      return fn(fakeClient);
-    }
-  };
-  const fakeReferral = {
-    async creditReferralBonusIfEligible(arg) {
-      state.referralCalls.push(arg);
-    }
-  };
-
-  const first = await require("../services/tenantContext").runWithTenant(1, () => fulfillVerifiedPgwSession(
-    "PGW-IDEM-1",
-    { verified: true, gatewayPaymentId: "VAL-1", gatewayTrxId: "SSLTRX-900", raw: { status: "VALID", tran_id: "PGW-IDEM-1", bank_tran_id: "SSLTRX-900", val_id: "VAL-1", currency: "BDT", amount: "500.00" } },
-    { db: fakeDb, referralService: fakeReferral }
-  ));
-
-  assert.equal(first.alreadyFulfilled, false);
-  assert.equal(state.customer.wallet_balance, "650.00");
-  assert.equal(state.walletLedger.length, 1);
-  assert.equal(state.transactions.length, 1);
-  assert.equal(state.transactions[0].channel, "sslcommerz");
-
-  // Wait a tick for non-blocking post-commit referral hook
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(state.referralCalls.length, 1);
-  assert.deepEqual(state.referralCalls[0], { referredCustomerId: 7, paymentAmount: 500 });
-
-  // Second duplicate IPN / Success callback replay MUST NOT double-credit or re-trigger referral!
-  const second = await require("../services/tenantContext").runWithTenant(1, () => fulfillVerifiedPgwSession(
-    "PGW-IDEM-1",
-    { verified: true, gatewayPaymentId: "VAL-1", gatewayTrxId: "SSLTRX-900", raw: { status: "VALID", tran_id: "PGW-IDEM-1", bank_tran_id: "SSLTRX-900", val_id: "VAL-1", currency: "BDT", amount: "500.00" } },
-    { db: fakeDb, referralService: fakeReferral }
-  ));
-  await new Promise((r) => setTimeout(r, 15));
-
-  assert.equal(second.alreadyFulfilled, true);
-  assert.equal(state.customer.wallet_balance, "650.00");
-  assert.equal(state.walletLedger.length, 1);
-  assert.equal(state.transactions.length, 1);
-  assert.equal(state.referralCalls.length, 1);
-
-  assert.equal(
-    buildReturnRedirectUrl(first.session, "completed"),
-    "/customer/dashboard?pgw_status=completed&tran_id=PGW-IDEM-1"
-  );
 });
 
 test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomically", async () => {

@@ -4,7 +4,6 @@ const { normalizeUsername, createActiveSessionMap, findActiveSession } = require
 const mikrotikService = require("../services/mikrotikService");
 const routerStatusProber = require("../services/routerStatusProber");
 const resellerFinanceService = require("../services/resellerFinanceService");
-const walletService = require("../services/customerWalletService");
 const churnService = require("../services/churnService");
 const {logAuditAction,getAdminId,getIpAddress}=require("../utils/auditLogger");
 const {evaluateCustomerBillingStatus}=require("../utils/billingStatus");
@@ -1352,8 +1351,6 @@ async function profile(req,res){
     // session. Live MAC = the MAC of the current session only ("" while
     // offline) — never a stored value, so the admin can see a changed
     // router instead of the old locked MAC.
-    let wallet={balance:Number(dbUser?.wallet_balance||0),currency:"BDT",history:[]};
-    if(dbUser?.id){try{wallet={balance:Number(dbUser.wallet_balance||0),currency:"BDT",history:await walletService.getHistory(dbUser.id,50)};}catch(walletError){console.warn("[Customer 360] Wallet history lookup failed:",walletError.message);}}
     const lockedMac=clean(storedMac,100);
     const macLock={locked:Boolean(lockedMac),lockedMac,liveMac:clean(session?.callerId||"",100),storedMac};
     const customer={
@@ -1371,7 +1368,7 @@ async function profile(req,res){
       vlan_id:networkDetails?.vlan_id??null,mikrotik_ip_pool:clean(networkDetails?.mikrotik_ip_pool,100),
       commission_type:clean(networkDetails?.commission_type,20),commission_rate:networkDetails?.commission_rate==null?null:Number(networkDetails.commission_rate),latitude:dbUser?.latitude==null?null:Number(dbUser.latitude),longitude:dbUser?.longitude==null?null:Number(dbUser.longitude),location_url:clean(dbUser?.location_url,1000)||null
     };
-    return res.json({success:true,customer,live:{online:Boolean(session),ip:session?.address||customer.remote_address||"",mac:session?.callerId||customer.caller_id||"",uptime:session?.uptime||"",bytesIn:session?.bytesIn||"0",bytesOut:session?.bytesOut||"",lastSeenAt:dbUser?.last_seen_at||null},macLock,plans,payments,wallet,source:dbUser&&mtSecret?"database+mikrotik":mtSecret?"mikrotik":"database"});
+    return res.json({success:true,customer,live:{online:Boolean(session),ip:session?.address||customer.remote_address||"",mac:session?.callerId||customer.caller_id||"",uptime:session?.uptime||"",bytesIn:session?.bytesIn||"0",bytesOut:session?.bytesOut||"",lastSeenAt:dbUser?.last_seen_at||null},macLock,plans,payments,source:dbUser&&mtSecret?"database+mikrotik":mtSecret?"mikrotik":"database"});
   }catch(error){return errorResponse(res,error);}
 }
 
@@ -1517,64 +1514,6 @@ const WALLET_HTTP_STATUS={INVALID_TYPE:400,NOTE_REQUIRED:400,INVALID_AMOUNT:400,
 function walletErrorResponse(res,e){const status=WALLET_HTTP_STATUS[e?.code]||503;return res.status(status).json({success:false,message:e?.message||"Wallet request could not be completed.",code:e?.code||"WALLET_ERROR"});}
 // Admin wallet: the :id customer is resolved the way the other :id handlers do
 // it (resolveCustomer360 re-checks the tenant scope; null means 404). The
-// service re-validates type/amount/note and the idempotency key; the checks
-// here are defense in depth so a bad request never reaches the ledger.
-async function getWallet(req,res){
-  try{
-    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
-    if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
-    const wallet=await walletService.getWallet(payload.customer.id);
-    return res.json({success:true,wallet:{balance:Number(wallet.balance),currency:"BDT",history:wallet.history}});
-  }catch(e){return walletErrorResponse(res,e);}
-}
-async function adjustWallet(req,res){
-  try{
-    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
-    if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
-    const type=String(req.body?.type||"").trim();
-    const amount=Number(req.body?.amount);
-    const note=String(req.body?.note||"").trim();
-    if(type!=="admin_credit"&&type!=="admin_debit")return res.status(400).json({success:false,code:"INVALID_TYPE",message:"Adjustment type must be 'admin_credit' or 'admin_debit'."});
-    if(!Number.isFinite(amount)||amount<=0)return res.status(400).json({success:false,code:"INVALID_AMOUNT",message:"Adjustment amount must be a positive value."});
-    if(!note)return res.status(400).json({success:false,code:"NOTE_REQUIRED",message:"A note is required for a manual wallet adjustment."});
-    const idempotencyKey=String(req.headers["idempotency-key"]||req.body?.idempotencyKey||"").trim()||crypto.randomUUID();
-    const result=await walletService.adminAdjust({customerId:payload.customer.id,amount,type,note,adminId:getAdminId(req),idempotencyKey});
-    return res.json({success:true,replayed:result.replayed,balance:result.balanceAfter,ledgerId:result.ledgerId});
-  }catch(e){return walletErrorResponse(res,e);}
-}
-
-// Admin approve / reject for a pending Cash In wallet top-up request.
-// The credit itself runs in the wallet service (one transaction); the audit
-// log is written here after commit. No admin UI page is built for this.
-async function approveTopupRequest(req,res){
-  try{
-    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
-    if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
-    const result=await walletService.approveTopupRequest({customerId:payload.customer.id,requestId:req.params.requestId,adminId:getAdminId(req)});
-    await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"WALLET_TOPUP_APPROVE",details:{message:"Wallet top-up request approved: credited ৳"+Number(result.amount).toFixed(2)+" for TrxID "+result.trxId,amount:result.amount,trxId:result.trxId,method:result.method,channel:result.channel,balanceAfter:result.balanceAfter,ledgerId:result.ledgerId},ipAddress:getIpAddress(req)});
-    return res.json({success:true,balance:result.balanceAfter,amount:result.amount,ledgerId:result.ledgerId,message:"Wallet topped up by ৳"+Number(result.amount).toFixed(2)+". New balance: ৳"+Number(result.balanceAfter).toFixed(2)+"."});
-  }catch(e){return walletErrorResponse(res,e);}
-}
-async function rejectTopupRequest(req,res){
-  try{
-    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
-    if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
-    const requestId=Number(String(req.params.requestId||"").trim());
-    if(!Number.isFinite(requestId)||requestId<=0)return res.status(400).json({success:false,message:"A valid top-up request id is required."});
-    const note=String(req.body?.note||"").trim();
-    // reviewed_by is BIGINT: the admin identity is a username string, so it
-    // is stored only when it is numeric, otherwise NULL.
-    const adminIdValue=String(getAdminId(req)||"");
-    const reviewedBy=/^\d+$/.test(adminIdValue)?Number(adminIdValue):null;
-    const updated=await db.query("UPDATE wallet_topup_requests SET status='rejected', reviewed_by=$1, reviewed_at=NOW(), note=$2 WHERE id=$3 AND customer_id=$4 AND status='pending' RETURNING id, trx_id, amount",[reviewedBy,note||null,requestId,payload.customer.id]);
-    if(!updated.rows.length)return res.status(409).json({success:false,code:"TOPUP_REQUEST_NOT_PENDING",message:"This top-up request has already been reviewed or was not found."});
-    const row=updated.rows[0];
-    await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"WALLET_TOPUP_REJECT",details:{message:"Wallet top-up request rejected for TrxID "+row.trx_id,amount:Number(row.amount),trxId:row.trx_id,note:note||null},ipAddress:getIpAddress(req)});
-    return res.json({success:true,message:"Top-up request rejected."});
-  }catch(e){return walletErrorResponse(res,e);}
-}
-
-
 async function getAuditLogs(req,res){
   try{
     const id=clean(req.tenantCustomer?.id??req.params.id,50);
@@ -1711,10 +1650,6 @@ async function removeCustomer(req,res){
     }
 
     if(!username)username=target;
-    if(customerId){
-      const ledger=await db.query("SELECT 1 FROM customer_wallet_transactions WHERE tenant_id=$1 AND customer_id=$2 LIMIT 1",[churnTenantId(req),customerId]);
-      if(ledger.rows.length)return res.status(409).json({success:false,message:"Customer has wallet history. Suspend or mark the account left instead of deleting it."});
-    }
 
     // RouterOS deletion must be confirmed (or the secret verified absent)
     // before removing the database record. On connection/API failure, preserve
@@ -2157,8 +2092,6 @@ async function resolveCustomer360(idValue,tenantScope){
   const status=String(customer.status||"").toLowerCase()==="left"?"left":disabled?(String(customer.status||"").toLowerCase()==="suspended"?"suspended":"inactive"):(expiration&&dateStatus(expiration)==="expired"?"expired":"active");
   const bytesIn=session?String(session.bytesIn??0):"0";
   const bytesOut=session?String(session.bytesOut??0):"0";
-  let wallet={balance:Number(customer.wallet_balance||0),currency:"BDT",history:[]};
-  try{wallet={balance:Number(customer.wallet_balance||0),currency:"BDT",history:await walletService.getHistory(customer.id,50)};}catch(walletError){console.warn("[Customer 360] Wallet history lookup failed:",walletError.message);}
   const liveStatus=session?"online":"offline";
   return {
     customer:{id:customer.id,tenant_id:customer.tenant_id,pop_id:customer.pop_id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),zone_id:customer.zone_id??null,sub_zone_id:customer.sub_zone_id??null,subZone:clean(customer.sub_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),routerRemotePort:customer.router_remote_port==null?null:Number(customer.router_remote_port),routerRemoteProtocol:clean(customer.router_remote_protocol,10).toLowerCase()||"http",routerBrand:clean(customer.router_brand,80),leftAt:customer.left_at||null,leftReason:customer.left_reason||null,leftNote:customer.left_note||null,remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
@@ -2166,8 +2099,7 @@ async function resolveCustomer360(idValue,tenantScope){
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
     plans:plans.map(x=>({...x,price:Number(x.price||0),durationMonths:Number(x.durationMonths||1),rateLimit:clean(x.rateLimit,100)})),
-    payments:payments.map(x=>({trxId:clean(x.trx_id,100),amount:Number(x.amount||0),method:clean(x.method,30),date:x.created_at,status:clean(x.status,30),packageName:clean(customer.package_name||customer.profile,120)})),
-    wallet
+    payments:payments.map(x=>({trxId:clean(x.trx_id,100),amount:Number(x.amount||0),method:clean(x.method,30),date:x.created_at,status:clean(x.status,30),packageName:clean(customer.package_name||customer.profile,120)}))
   };
 }
 async function getCustomerProfileById(req,res){try{const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});return res.json({success:true,...payload});}catch(error){console.warn("[Customer 360] Snapshot/profile lookup failed:",error.message);return errorResponse(res,error);}}
@@ -3637,4 +3569,4 @@ async function pinAllStatic(req,res){
   }catch(e){return errorResponse(res,e);}
 }
 
-module.exports = { ipInRanges, nextUnusedIp, maybeAutoAssignStaticIp, isIpv4, setStaticIp, pinAllStatic, assignPoolStaticIps, clearPoolStaticIps, evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, updateCustomerFup, applyCustomerFupNow, restoreCustomerFupSpeed, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { ipInRanges, nextUnusedIp, maybeAutoAssignStaticIp, isIpv4, setStaticIp, pinAllStatic, assignPoolStaticIps, clearPoolStaticIps, evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, updateCustomerFup, applyCustomerFupNow, restoreCustomerFupSpeed, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
