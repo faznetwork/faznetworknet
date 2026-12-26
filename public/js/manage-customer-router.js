@@ -45,11 +45,13 @@
       try {
         var target = await api("/api/customers/" + encodeURIComponent(c.id) + "/router-remote/access",
           { method: "POST", body: "{}" });
-        if (target.proxyUrl && win) {
-          win.location.href = target.proxyUrl;
+        var openUrl = target.dnatUrl || target.proxyUrl;
+        if (openUrl && win) {
+          win.location.href = openUrl;
           var notice = document.getElementById("mcrDirect");
           notice.replaceChildren();
-          notice.append("Opening secure HTTPS proxy for " + (target.liveIp || "router") + ":" + (target.port || "") + ".");
+          notice.append((target.dnatUrl ? "Opening direct encrypted/tunneled forward " : "Opening secure HTTPS proxy for ") +
+            (target.liveIp || "router") + ":" + (target.port || "") + ".");
           if (target.directUrl) {
             notice.append(" ");
             var lan = document.createElement("a");
@@ -60,8 +62,8 @@
             lan.textContent = "LAN direct (" + target.directUrl + ")";
             notice.appendChild(lan);
           }
-        } else if (target.proxyUrl) {
-          alert("Router detected. Allow pop-ups to open " + target.proxyUrl);
+        } else if (openUrl) {
+          alert("Router detected. Allow pop-ups to open " + openUrl);
         } else {
           if (win) win.close();
           document.getElementById("mcrDirect").textContent =

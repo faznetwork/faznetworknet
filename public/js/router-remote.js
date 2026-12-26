@@ -472,9 +472,10 @@
     accessBtn.title = t("router_remote_detecting", "Detecting router port…");
     try {
       var target = await api(base + "/access", { method: "POST", body: "{}" });
-      if (target.proxyUrl) {
-        if (win) win.location.href = target.proxyUrl;
-        else window.open(target.proxyUrl, "_blank", "noopener");
+      var openUrl = target.dnatUrl || target.proxyUrl;
+      if (openUrl) {
+        if (win) win.location.href = openUrl;
+        else window.open(openUrl, "_blank", "noopener");
       } else {
         if (win) win.close();
         var proxyMsg = target.proxyError || "Secure router proxy is unavailable for this router.";

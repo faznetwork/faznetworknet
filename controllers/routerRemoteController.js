@@ -7,6 +7,7 @@
 const db = require("../db");
 const service = require("../services/routerRemoteService");
 const proxyService = require("../services/routerRemoteProxyService");
+const dnatService = require("../services/routerVpsDnatService");
 const { audit } = require("../services/auditService");
 
 const { requestTenantId: tenantIdOf } = require('../utils/customerIdentity');
@@ -79,12 +80,37 @@ exports.accessRouter = async (req, res) => {
       proxyError = err?.message || "Proxy session unavailable";
       console.error("[RouterProxy] createProxySession failed:", proxyError);
     }
+    let dnatUrl = null;
+    let dnatExpiresAt = null;
+    let dnatPort = null;
+    if (
+      dnatService.isEnabled() &&
+      dnatService.isAllowedCustomerSubnet(target.liveIp) &&
+      dnatService.ALLOWED_TARGET_PORTS.has(Number(target.port))
+    ) {
+      try {
+        const dnat = await dnatService.createOrReuseForward({
+          tenantId: tenantIdOf(req),
+          customerId: target.customer.id,
+          targetIp: target.liveIp,
+          targetPort: target.port
+        });
+        dnatUrl = dnat.dnatUrl;
+        dnatExpiresAt = dnat.expiresAt;
+        dnatPort = dnat.publicPort;
+      } catch (err) {
+        console.error("[RouterDnat] createOrReuseForward failed:", err?.message || err);
+      }
+    }
     return res.json({
       success: true,
       online: true,
       liveIp: target.liveIp,
       liveIpSource: target.liveIpSource,
       directUrl: target.directUrl,
+      dnatUrl,
+      dnatExpiresAt,
+      dnatPort,
       proxyUrl,
       proxyError,
       port: target.port,

@@ -1934,7 +1934,7 @@
                         :raw.replace(/customer router/gi,'ONU / router');
                     throw new Error(msg);
                 }
-                const url=kind==='access'?(d.proxyUrl||null):(d.tempForward?.url||null);
+                const url=kind==='access'?(d.dnatUrl||d.proxyUrl||null):(d.tempForward?.url||null);
                 if(kind==='access'&&!url){
                     throw new Error(d.proxyError||'Secure router proxy is unavailable for this router.');
                 }
