@@ -488,7 +488,7 @@
   }
   function syncLiveSpeedPolling(){
    if(liveSpeedTimer){clearInterval(liveSpeedTimer);liveSpeedTimer=null;}
-   if(!selfCareCustomer||selfCareCustomer.hotspot)return;
+   if(!selfCareCustomer||selfCareCustomer.type==="hotspot")return;
    if(selfCareActiveTab==="overview"&&document.visibilityState==="visible"){
     fetchLiveSpeedOnce();
     liveSpeedTimer=setInterval(fetchLiveSpeedOnce,5000);
@@ -702,17 +702,20 @@
   async function loadReferralCard(){
    const box=$("referralCardBody");if(!box)return;
    try{
-    const r=await fetch("/api/customer/referral",{headers:{Accept:"application/json"},credentials:"same-origin"});
+    const r=await fetch("/api/customer/referrals",{headers:{Accept:"application/json"},credentials:"same-origin"});
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.success){box.innerHTML='<p class="text-xs sc-muted">Referral info unavailable.</p>';return;}
     const ref=d.referral||d;
+    const code=ref.referralCode||ref.referral_code||ref.code||"—";
+    const referred=ref.totalReferred??ref.total_referred??ref.referredCount??0;
+    const bonus=ref.totalBonus??ref.total_bonus??ref.bonusEarned??0;
     box.innerHTML='<div class="sc-muted-box p-4 flex flex-wrap items-center justify-between gap-3">'
-     +'<div><p class="text-xs font-bold sc-subtle">Your Referral Code</p><p class="mono mt-1 text-lg font-extrabold sc-text">'+esc(ref.code||"—")+'</p></div>'
-     +'<button type="button" class="sc-btn-secondary px-3.5 py-2 text-xs" data-copy="'+esc(ref.code||"")+'">'+esc(tr("sc_copy","Copy"))+'</button>'
+     +'<div><p class="text-xs font-bold sc-subtle">Your Referral Code</p><p class="mono mt-1 text-lg font-extrabold sc-text">'+esc(code)+'</p></div>'
+     +'<button type="button" class="sc-btn-secondary px-3.5 py-2 text-xs" data-copy="'+esc(code)+'">'+esc(tr("sc_copy","Copy"))+'</button>'
      +'</div>'
      +'<div class="mt-3 grid grid-cols-2 gap-3">'
-     +detail("Referred Friends",String(ref.totalReferred||0))
-     +detail("Earned Bonus",money(ref.totalBonus||0))
+     +detail("Referred Friends",String(referred))
+     +detail("Earned Bonus",money(bonus))
      +'</div>';
    }catch(_){box.innerHTML='<p class="text-xs sc-muted">Referral info unavailable.</p>';}
   }
@@ -723,23 +726,48 @@
   async function load(){
    const controller=new AbortController();
    const timeout=setTimeout(()=>controller.abort(),12000);
+   $("loading").classList.remove("hidden");
+   $("errorBox").classList.add("hidden");
+   $("dashboard").classList.add("hidden");
    try{
-    const r=await fetch("/api/customer/me",{headers:{Accept:"application/json"},credentials:"same-origin",signal:controller.signal});
+    try{
+     const pgwRes=await fetch("/api/pgw/public-config",{headers:{Accept:"application/json"},cache:"no-store"});
+     const pgwJson=await pgwRes.json().catch(()=>({}));
+     if(pgwRes.ok&&pgwJson&&pgwJson.success)selfCarePgwConfig=pgwJson;
+    }catch(_){}
+    const r=await fetch("/api/customer/profile",{headers:{Accept:"application/json"},credentials:"same-origin",signal:controller.signal});
     if(r.status===401){window.location.replace("/portal");return;}
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.success)throw new Error(d.message||tr("sc_load_error","Unable to load your account."));
-    const c=d.customer||{},wallet=d.wallet||{};
+    const c=d.customer||{};
     selfCareCustomer=c;
-    selfCarePgwConfig=d.pgw||selfCarePgwConfig;
-    selfCareTickets=Array.isArray(d.tickets)?d.tickets:[];
-    selfCarePayments=Array.isArray(d.payments)?d.payments:[];
-    selfCareWalletHistory=Array.isArray(d.walletHistory)?d.walletHistory:[];
-    selfCarePackages=Array.isArray(d.packages)?d.packages:[];
-    selfCarePackageRequests=Array.isArray(d.packageChangeRequests)?d.packageChangeRequests:[];
-    selfCareMacResetRequests=Array.isArray(d.macResetRequests)?d.macResetRequests:[];
+    const isHotspot=c.type==="hotspot";
+    let wallet={balance:Number(c.walletBalance||0),autoRenew:false,planName:c.planName||"",planPrice:Number(c.monthlyFee||0)};
+    selfCarePayments=Array.isArray(c.payments)?c.payments:[];
+    selfCareWalletHistory=[];
+    selfCareTickets=[];
+    selfCarePackages=[];
+    selfCarePackageRequests=[];
+    selfCareMacResetRequests=[];
+    if(!isHotspot){
+     const [wRes,tRes,pRes,pcRes,mrRes]=await Promise.allSettled([
+      fetch("/api/customer/wallet",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json()),
+      fetch("/api/customer/tickets",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json()),
+      fetch("/api/customer/packages",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json()),
+      fetch("/api/customer/package-change-requests",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json()),
+      fetch("/api/customer/mac-reset-requests",{headers:{Accept:"application/json"},credentials:"same-origin"}).then(x=>x.json())
+     ]);
+     if(wRes.status==="fulfilled"&&wRes.value?.success){
+      if(wRes.value.wallet)wallet=wRes.value.wallet;
+      selfCareWalletHistory=Array.isArray(wRes.value.history)?wRes.value.history:[];
+     }
+     if(tRes.status==="fulfilled"&&tRes.value?.success)selfCareTickets=Array.isArray(tRes.value.tickets)?tRes.value.tickets:[];
+     if(pRes.status==="fulfilled"&&pRes.value?.success)selfCarePackages=Array.isArray(pRes.value.packages)?pRes.value.packages:[];
+     if(pcRes.status==="fulfilled"&&pcRes.value?.success)selfCarePackageRequests=Array.isArray(pcRes.value.requests)?pcRes.value.requests:[];
+     if(mrRes.status==="fulfilled"&&mrRes.value?.success)selfCareMacResetRequests=Array.isArray(mrRes.value.requests)?mrRes.value.requests:[];
+    }
 
-    const isHotspot=Boolean(c.hotspot);
-    const online=Boolean(c.liveOnline);
+    const online=Boolean(c.online);
     const statusPill=pill(online?tr("sc_status_online","Online"):tr("sc_status_offline","Offline"),online?"online":"bad");
     const acctKind=String(c.status||"").toLowerCase()==="active"?"good":"warn";
     const acctPill=pill(c.status||"Active",acctKind);
@@ -756,8 +784,8 @@
      +'<p class="mt-1 text-sm opacity-90">'+esc(tr("sc_customer_id","Customer ID"))+': <span class="mono font-bold">'+esc(c.username)+'</span> · '+esc(c.planName||"—")+'</p></div>'
      +'<div class="text-left sm:text-right">'
      +'<p class="text-xs font-bold uppercase tracking-wider opacity-80">'+esc(tr("sc_expires_on","Expires On"))+'</p>'
-     +'<p class="num-tabular mt-1 text-lg font-extrabold">'+esc(date(c.expirationDate))+'</p>'
-     +(c.daysRemaining!=null?'<p class="num-tabular text-xs opacity-90">'+esc(String(c.daysRemaining))+' '+esc(tr("sc_days_left","Days Left"))+'</p>':'')
+     +'<p class="num-tabular mt-1 text-lg font-extrabold">'+esc(date(c.expiryDate))+'</p>'
+     +(c.remainingDays!=null?'<p class="num-tabular text-xs opacity-90">'+esc(String(c.remainingDays))+' '+esc(tr("sc_days_left","Days Left"))+'</p>':'')
      +'</div></div>'
      +(!isHotspot?'<div class="mt-5 flex flex-wrap gap-2.5">'
       +'<button id="pppoeRefreshBtn" type="button" class="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-xs font-bold text-white backdrop-blur hover:bg-white/25 transition">'+icon("refresh","h-4 w-4")+'<span>'+esc(tr("sc_pppoe_refresh","Refresh Connection"))+'</span></button>'
@@ -768,7 +796,7 @@
 
     let html=heroHtml;
     if(isHotspot){
-     html+='<section class="sc-card p-5"><h2 class="text-base font-bold sc-text">'+esc(tr("sc_account_details","Account Details"))+'</h2><div class="mt-3 grid grid-cols-2 gap-3">'+detail(tr("sc_package","Package"),c.planName||"—")+detail(tr("sc_expires_on","Expires On"),date(c.expirationDate))+'</div></section>';
+     html+='<section class="sc-card p-5"><h2 class="text-base font-bold sc-text">'+esc(tr("sc_account_details","Account Details"))+'</h2><div class="mt-3 grid grid-cols-2 gap-3">'+detail(tr("sc_package","Package"),c.planName||c.profile||"—")+detail(tr("sc_expires_on","Expires On"),c.limitUptime||"—")+'</div></section>';
      html+='<section class="sc-card p-5"><h2 class="text-base font-bold sc-text">'+esc(tr("sc_usage_title","Data Usage"))+'</h2><div id="usageBody" class="mt-3"></div></section>';
      html+='<section class="sc-card p-5"><h2 class="text-base font-bold sc-text">'+esc(tr("sc_billing_payment_history","Payment History"))+'</h2><div class="mt-3 space-y-2">'+(selfCarePayments.length?selfCarePayments.map((p,idx)=>'<div class="sc-muted-box flex items-center justify-between gap-3 p-3"><div><p class="num-tabular text-sm font-bold sc-text">'+money(p.amount)+'</p><p class="text-xs sc-muted">'+esc(date(p.created_at))+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-payment-receipt="'+idx+'">'+esc(tr("sc_view_receipt","Receipt"))+'</button></div>').join(""):'<p class="text-sm sc-muted">No payments yet.</p>')+'</div></section>';
     }else{
@@ -795,11 +823,11 @@
      // 2: Account Details
      html+='<section class="sc-card p-5"><h2 class="text-base font-bold sc-text mb-3">'+esc(tr("sc_account_details","Account Details"))+'</h2><div class="grid grid-cols-2 gap-3 sm:grid-cols-3">'
       +detail(tr("sc_package","Package"),c.planName||"—")
-      +detail(tr("sc_monthly_fee","Monthly Fee"),money(c.planPrice))
-      +detail(tr("sc_ip_address","IP Address"),c.liveIp||"—")
-      +detail(tr("sc_uptime","Uptime"),c.liveUptime||"—")
-      +detail(tr("sc_mac_address","MAC Address"),c.macAddress||"—")
-      +detail(tr("sc_nas_router","Router / NAS"),c.routerName||"—")
+      +detail(tr("sc_monthly_fee","Monthly Fee"),money(c.monthlyFee))
+      +detail(tr("sc_ip_address","IP Address"),c.ip||"—")
+      +detail(tr("sc_uptime","Uptime"),c.uptime||"—")
+      +detail(tr("sc_mac_address","MAC Address"),c.lockedMac||"—")
+      +detail(tr("sc_nas_router","Area / Zone"),c.areaZone||"—")
       +'</div></section>';
 
      // 3: Data Usage
@@ -821,7 +849,7 @@
       +'<div class="flex flex-wrap items-center justify-between gap-3 sc-muted-box p-3.5"><label class="flex items-center gap-2 text-sm font-semibold sc-text"><input id="walletAutoRenewToggle" type="checkbox" '+(wAuto?'checked':'')+' class="h-4 w-4 accent-emerald-600"><span>'+esc(tr("sc_billing_autorenew","Auto-renew from wallet"))+'</span></label><span id="walletAutoRenewStatus" class="text-xs sc-muted"></span></div>'
       +'<div class="flex flex-wrap items-center gap-2.5"><button id="walletRenewBtn" type="button" class="sc-btn-primary px-4 py-2.5 text-xs">'+esc(tr("sc_billing_renew_wallet","Renew from Wallet"))+'</button><span id="walletRenewStatus" class="text-xs font-semibold sc-muted"></span></div>'
       +'<div class="border-t pt-4 sc-border"><p class="text-xs font-bold uppercase tracking-wider sc-subtle mb-2">'+esc(tr("sc_billing_topup","Add Balance (Top-Up)"))+'</p>'
-      +'<input id="walletTopupAmount" type="number" min="100" step="10" value="'+(Math.max(100,Number(c.planPrice)||500))+'" class="sc-input mb-2.5 w-full max-w-xs px-3 py-2 text-sm">'
+      +'<input id="walletTopupAmount" type="number" min="100" step="10" value="'+(Math.max(100,Number(c.monthlyFee)||500))+'" class="sc-input mb-2.5 w-full max-w-xs px-3 py-2 text-sm">'
       +'<label class="mb-2.5 flex items-center gap-2 text-xs sc-muted"><input id="walletTopupTerms" type="checkbox" checked class="h-4 w-4 accent-emerald-600"><span>I agree to the payment &amp; refund terms</span></label>'
       +'<p id="walletTopupTermsPrompt" class="mb-2 hidden text-xs font-semibold" style="color:var(--sc-danger)"></p>'
       +'<div class="space-y-2.5">'+walletTopupPgwHtml()+'<div class="grid grid-cols-2 gap-2.5">'+walletTopupMethodsHtml(c)+'</div></div></div></section>';

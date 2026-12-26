@@ -303,6 +303,11 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   const saasHtml = ejs.render(view, { isRootTenant: false, tenant: { name: 'Alpha Net' }, brandSettings: { company_name: 'Alpha Net' } });
   assert.ok(saasHtml.includes('<title>Alpha Net — Alpha Net</title>') && !saasHtml.includes('<title>FAZ Care'), 'SaaS tenant uses dynamic brandName');
 
+  // Verify dashboard fetches /api/customer/profile (never /api/customer/me) and /api/customer/referrals
+  assert.ok(view.includes('fetch("/api/customer/profile"'), 'customer-dashboard.ejs must fetch /api/customer/profile');
+  assert.ok(!view.includes('/api/customer/me'), 'customer-dashboard.ejs must not fetch nonexistent /api/customer/me');
+  assert.ok(view.includes('/api/customer/referrals'), 'customer-dashboard.ejs must fetch /api/customer/referrals');
+
   // Locale parity
   const enKeys = Object.keys(en);
   const bnKeys = Object.keys(bn);
