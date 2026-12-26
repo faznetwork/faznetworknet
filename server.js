@@ -286,6 +286,17 @@ app.get("/manifest.json",(req,res)=>{
   return res.json(require("./services/manifestService").buildManifest(res.locals.brandSettings||{},req.tenantId));
 });
 
+app.get("/downloads/faz-care.apk",(req,res)=>{
+  const fs=require("fs");
+  const apkPath=path.join(__dirname,"public","downloads","faz-care.apk");
+  if(!fs.existsSync(apkPath)){
+    return res.status(404).json({success:false,message:"FAZ Care Android APK is not uploaded yet."});
+  }
+  res.setHeader("Content-Type","application/vnd.android.package-archive");
+  res.setHeader("Content-Disposition",'attachment; filename="FAZ-Care.apk"');
+  return res.sendFile(apkPath);
+});
+
 app.get("/api/settings/public",settingsController.publicSettings);
 app.get("/api/brand-media/:slot",require("./controllers/brandMediaController").getBrandMedia);
 app.get("/health",(req,res)=>res.json({status:"ok",app:brandTitle(req,res,"Server"),database:db.getStatus(),timestamp:new Date()}));

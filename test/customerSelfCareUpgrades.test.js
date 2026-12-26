@@ -293,8 +293,9 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v6
-  assert.ok(sw.includes('faz-selfcare-shell-v6'), 'sw.js bumped to faz-selfcare-shell-v6');
+  // Service worker v7
+  assert.ok(sw.includes('faz-selfcare-shell-v7'), 'sw.js bumped to faz-selfcare-shell-v7');
+  assert.ok(view.includes('/downloads/faz-care.apk'), 'customer-dashboard.ejs must link /downloads/faz-care.apk for browser fallback');
 
   // Regression: date-format.js (never faz-date.js), deviceForPoll in runCustomerOnuAction, liveMac/onuMac fallback
   assert.ok(view.includes('/js/date-format.js'), 'customer-dashboard.ejs must load /js/date-format.js');

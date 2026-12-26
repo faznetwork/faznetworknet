@@ -1117,7 +1117,8 @@
       const n=$("nativeSupportNotice");
       if(n){
        n.classList.remove("hidden");
-       n.textContent=tr("sc_support_native_required","The 6-digit router tunnel requires the FAZ Care Android App to bridge Wi-Fi and mobile data.");
+       n.innerHTML='<p class="mb-2.5">'+esc(tr("sc_support_native_required","The 6-digit router tunnel requires the FAZ Care Android App to bridge Wi-Fi and mobile data."))+'</p>'
+        +'<a href="/downloads/faz-care.apk" class="sc-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs no-underline">'+icon("down","h-4 w-4")+'<span>'+esc(tr("sc_support_download_apk","Download FAZ Care App (Android)"))+'</span></a>';
       }
      });
      armTwoTap($("pppoeRefreshBtn"),tr("sc_pppoe_refresh","Refresh Connection"),async()=>{

@@ -12,6 +12,7 @@ clean_data.sql
 
 # PaySync local Android project and generated APK
 /paysync-android-source/
+public/downloads/*.apk
 
 *.zip
 work/

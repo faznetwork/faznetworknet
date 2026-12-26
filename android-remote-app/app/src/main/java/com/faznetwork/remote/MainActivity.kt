@@ -1,16 +1,21 @@
 package com.faznetwork.remote
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.text.InputFilter
@@ -18,6 +23,14 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.*
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -42,6 +55,13 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var root: LinearLayout
     private lateinit var content: LinearLayout
+    private lateinit var webViewContainer: LinearLayout
+    private lateinit var nativeSupportContainer: ScrollView
+    private lateinit var webView: WebView
+    private lateinit var progressBar: ProgressBar
+    private lateinit var offlineView: LinearLayout
+    private lateinit var activeTunnelBanner: TextView
+    private val dashboardUrl = NetworkHelper.PANEL_BASE_URL + "/customer/dashboard"
     private var code = ""; private var appSecret = ""
     private var ispName = "ISP"
     // Dynamic helpline from the pairing API (session tenant's
@@ -97,26 +117,194 @@ class MainActivity : Activity() {
                 .setPositiveButton("OK", null).show()
         } catch (_: Exception) {}
     }
+    @SuppressLint("SetJavaScriptEnabled")
     private fun start() {
-        // Only runtime permission this app needs: show the foreground
-        // notification while a support session is active, so the
-        // customer always sees it. No location / nearby-Wi-Fi: gateway
-        // detection works without them and the SSID is optional.
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             try { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
             catch (_: Exception) {}
         }
         NetworkHelper.ensureNetworks(this)
+
+        val mainRoot = FrameLayout(this)
+        webViewContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#FAFAF9"))
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+        }
+
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(-1, dp(3))
+        }
+        webViewContainer.addView(progressBar)
+
+        activeTunnelBanner = TextView(this).apply {
+            text = t("Remote support session active — Tap to manage", "রিমোট সাপোর্ট চালু আছে — দেখতে ট্যাপ করুন")
+            textSize = 12.5f
+            setTextColor(green)
+            setBackgroundColor(greenBg)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setOnClickListener { showNativeSupport() }
+        }
+        webViewContainer.addView(activeTunnelBanner)
+
+        webView = WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(this, true)
+            addJavascriptInterface(FazCareBridge(), "FazCareNative")
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    progressBar.progress = newProgress
+                    progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                }
+            }
+            webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    offlineView.visibility = View.GONE
+                    webView.visibility = View.VISIBLE
+                }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    CookieManager.getInstance().flush()
+                }
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return false
+                    val s = uri.toString()
+                    val scheme = uri.scheme?.lowercase() ?: ""
+                    if (scheme in listOf("tel", "mailto", "whatsapp") || s.startsWith("https://wa.me/")) {
+                        try {
+                            val act = if (scheme == "tel") Intent.ACTION_DIAL else Intent.ACTION_VIEW
+                            startActivity(Intent(act, uri))
+                        } catch (_: Exception) {}
+                        return true
+                    }
+                    return false
+                }
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                    if (request?.isForMainFrame == true) {
+                        webView.visibility = View.GONE
+                        offlineView.visibility = View.VISIBLE
+                    }
+                }
+            }
+            setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
+                try {
+                    val req = DownloadManager.Request(Uri.parse(url)).apply {
+                        setMimeType(mimetype)
+                        addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url) ?: "")
+                        addRequestHeader("User-Agent", userAgent)
+                        setTitle(URLUtil.guessFileName(url, contentDisposition, mimetype))
+                        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(url, contentDisposition, mimetype))
+                    }
+                    (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                    toast(t("Downloading file…", "ফাইল ডাউনলোড হচ্ছে…"))
+                } catch (_: Exception) {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+                }
+            }
+        }
+        webViewContainer.addView(webView)
+
+        offlineView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(32), dp(24), dp(32))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            addView(text(t("Unable to load dashboard", "ড্যাশবোর্ড লোড করা যাচ্ছে না"), 18f, ink, bold = true).apply { gravity = Gravity.CENTER })
+            addView(text(t("Check your connection or open the 6-digit router support tool directly.", "ইন্টারনেট সংযোগ পরীক্ষা করুন অথবা সরাসরি ৬-ডিজিটের রাউটার সাপোর্ট খুলুন।"), 13.5f, muted).apply {
+                gravity = Gravity.CENTER; layoutParams = lp(top = 8, bottom = 18)
+            })
+            addView(filledButton(t("Retry", "আবার চেষ্টা করুন"), top = 6).apply {
+                setOnClickListener {
+                    offlineView.visibility = View.GONE
+                    webView.visibility = View.VISIBLE
+                    webView.loadUrl(dashboardUrl)
+                }
+            })
+            addView(outlinedButton(t("Open 6-Digit Support Code", "৬-ডিজিট সাপোর্ট কোড খুলুন"), primaryBlue, top = 12).apply {
+                setOnClickListener { showNativeSupport() }
+            })
+        }
+        webViewContainer.addView(offlineView)
+
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(slateBg)
         }
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(slateBg); isFillViewport = true; addView(root)
-        })
-        TunnelState.onChange = { handler.post { if (TunnelState.running && screen != "active") showActive() } }
-        if (TunnelState.running) showActive() else showCodeScreen()
+        nativeSupportContainer = ScrollView(this).apply {
+            setBackgroundColor(slateBg); isFillViewport = true
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+            addView(root)
+        }
+
+        mainRoot.addView(webViewContainer)
+        mainRoot.addView(nativeSupportContainer)
+        setContentView(mainRoot)
+
+        TunnelState.onChange = {
+            handler.post {
+                activeTunnelBanner.visibility = if (TunnelState.running) View.VISIBLE else View.GONE
+                if (TunnelState.running && screen != "active") showActive()
+            }
+        }
+        if (TunnelState.running) {
+            activeTunnelBanner.visibility = View.VISIBLE
+            showActive()
+            showNativeSupport()
+        } else {
+            showCodeScreen()
+        }
+        webView.loadUrl(dashboardUrl)
         fetchStartupBranding()
+    }
+
+    inner class FazCareBridge {
+        @JavascriptInterface
+        fun openRemoteSupport() {
+            handler.post { showNativeSupport() }
+        }
+        @JavascriptInterface
+        fun isNativeApp(): Boolean = true
+        @JavascriptInterface
+        fun getAppVersion(): String = "3.0"
+    }
+
+    private fun showNativeSupport() {
+        webViewContainer.visibility = View.GONE
+        nativeSupportContainer.visibility = View.VISIBLE
+        if (TunnelState.running && screen != "active") showActive()
+    }
+
+    private fun showWebView() {
+        nativeSupportContainer.visibility = View.GONE
+        webViewContainer.visibility = View.VISIBLE
+        activeTunnelBanner.visibility = if (TunnelState.running) View.VISIBLE else View.GONE
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (::nativeSupportContainer.isInitialized && nativeSupportContainer.visibility == View.VISIBLE) {
+            showWebView()
+            return
+        }
+        if (::webView.isInitialized && webView.visibility == View.VISIBLE && webView.canGoBack()) {
+            webView.goBack()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     // --- Shared building blocks -------------------------------------------
@@ -207,6 +395,27 @@ class MainActivity : Activity() {
         tickRunnable?.let { handler.removeCallbacks(it) }; tickRunnable = null
         codeInputRef = null
         root.removeAllViews()
+        val backBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(navy)
+            setPadding(dp(12), dp(10), dp(12), dp(4))
+        }
+        backBar.addView(TextView(this).apply {
+            text = t("← Back to Dashboard", "← ড্যাশবোর্ডে ফিরুন")
+            textSize = 13.5f
+            setTextColor(Color.WHITE)
+            typeface = panelTypeface(true)
+            setPadding(dp(10), dp(6), dp(14), dp(6))
+            background = rounded(Color.parseColor("#1EFFFFFF"), 999)
+            setOnClickListener { showWebView() }
+        })
+        if (TunnelState.running) {
+            backBar.addView(pill(t("Session Active", "সেশন চালু"), "good").apply {
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) }
+            })
+        }
+        root.addView(backBar)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = gradient(intArrayOf(navy, navyBlue))
