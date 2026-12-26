@@ -17,6 +17,7 @@ function makeMockRouterSvc(initialState) {
       if (cmd === '/ip/dhcp-server/network/print') return state.dhcpNetworks || [];
       if (cmd === '/ip/firewall/address-list/print') return state.addressLists || [];
       if (cmd === '/ip/firewall/filter/print') return state.filters || [];
+      if (cmd === '/ip/firewall/nat/print') return state.nats || [];
       return [];
     }
   };
@@ -36,6 +37,9 @@ test('buildRescueCliScript generates complete RouterOS script with faz-rescue-dh
   assert.match(script, /name=dhcp-rescue/);
   assert.match(script, /list=faz-walled-garden address=portal\.example\.com/);
   assert.match(script, /list=faz-walled-garden address=isp\.faznetwork\.com/);
+  assert.match(script, /dns-server=172\.30\.0\.1/);
+  assert.match(script, /chain=input src-address=172\.30\.0\.0\/22 protocol=udp dst-port=53/);
+  assert.match(script, /chain=srcnat src-address=172\.30\.0\.0\/22 dst-address-list=faz-walled-garden action=masquerade/);
   assert.match(script, /comment="faz-rescue-dhcp"/);
 });
 
@@ -88,10 +92,11 @@ test('applyRescueDhcp is idempotent and places filter rules before fasttrack-con
   const gardenAdds = writes.filter((w) => w.cmd === '/ip/firewall/address-list/add');
   assert.equal(gardenAdds.length, 2);
   assert.ok(!gardenAdds.some((w) => w.params.address === 'isp.faznetwork.com'));
-  // All 5 filter rules placed before fasttrack *F1
+  // All 5 forward filter rules + 2 input DNS rules placed before fasttrack *F1 / input drop
   const filterAdds = writes.filter((w) => w.cmd === '/ip/firewall/filter/add');
-  assert.equal(filterAdds.length, 5);
-  assert.ok(filterAdds.every((w) => w.params['place-before'] === '*F1'));
+  assert.equal(filterAdds.length, 7);
+  assert.ok(filterAdds.filter((w) => w.params.chain === 'forward').every((w) => w.params['place-before'] === '*F1'));
+  assert.equal(writes.filter((w) => w.cmd === '/ip/firewall/nat/add').length, 1);
 });
 
 test('removeRescueDhcp removes ONLY faz-rescue-dhcp / dhcp-rescue / rescue-pool items', async () => {
@@ -117,6 +122,9 @@ test('removeRescueDhcp removes ONLY faz-rescue-dhcp / dhcp-rescue / rescue-pool 
     filters: [
       { '.id': '*F1', chain: 'forward', comment: 'faz-rescue-dhcp' },
       { '.id': '*F2', chain: 'forward', comment: 'defconf: drop all' }
+    ],
+    nats: [
+      { '.id': '*NAT1', chain: 'srcnat', comment: 'faz-rescue-dhcp' }
     ]
   });
   const deps = {
@@ -128,5 +136,5 @@ test('removeRescueDhcp removes ONLY faz-rescue-dhcp / dhcp-rescue / rescue-pool 
   await svc.removeRescueDhcp({ tenantId: 1, routerId: 3, portalHost: 'faznetwork.com' }, deps);
 
   const removedIds = writes.filter((w) => w.cmd.endsWith('/remove')).map((w) => w.params['.id']);
-  assert.deepEqual(removedIds.sort(), ['*A1', '*D1', '*F1', '*L1', '*N1', '*P1'].sort());
+  assert.deepEqual(removedIds.sort(), ['*A1', '*D1', '*F1', '*L1', '*N1', '*NAT1', '*P1'].sort());
 });

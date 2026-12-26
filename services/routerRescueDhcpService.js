@@ -99,14 +99,17 @@ function buildRescueCliScript({ interfaceName = "<PPPOE_INTERFACE>", portalHost,
     "# Rescue DHCP & Walled Garden (172.30.0.0/22) — safe & idempotent",
     `/ip pool add name=${RESCUE_POOL_NAME} ranges=${RESCUE_POOL_RANGES}`,
     `/ip address add address=${RESCUE_ADDRESS_CIDR} interface="${iface}" comment="${RESCUE_TAG}"`,
-    `/ip dhcp-server network add address=${RESCUE_NETWORK_CIDR} gateway=${RESCUE_GATEWAY} dns-server=1.1.1.1,8.8.8.8 comment="${RESCUE_TAG}"`,
+    `/ip dhcp-server network add address=${RESCUE_NETWORK_CIDR} gateway=${RESCUE_GATEWAY} dns-server=${RESCUE_GATEWAY} comment="${RESCUE_TAG}"`,
     `/ip dhcp-server add name=${RESCUE_DHCP_NAME} interface="${iface}" address-pool=${RESCUE_POOL_NAME} lease-time=10m disabled=no comment="${RESCUE_TAG}"`,
     ...entries.map((entry) => `/ip firewall address-list add list=${RESCUE_WALLED_GARDEN} address=${entry} comment="${RESCUE_TAG}"`),
+    `/ip firewall filter add chain=input src-address=${RESCUE_NETWORK_CIDR} protocol=udp dst-port=53 action=accept comment="${RESCUE_TAG}" place-before=0`,
+    `/ip firewall filter add chain=input src-address=${RESCUE_NETWORK_CIDR} protocol=tcp dst-port=53 action=accept comment="${RESCUE_TAG}" place-before=0`,
     `/ip firewall filter add chain=forward src-address=${RESCUE_NETWORK_CIDR} protocol=udp dst-port=53 action=accept comment="${RESCUE_TAG}" place-before=0`,
     `/ip firewall filter add chain=forward src-address=${RESCUE_NETWORK_CIDR} protocol=tcp dst-port=53 action=accept comment="${RESCUE_TAG}" place-before=0`,
     `/ip firewall filter add chain=forward src-address=${RESCUE_NETWORK_CIDR} dst-address-list=${RESCUE_WALLED_GARDEN} protocol=tcp dst-port=80,443 action=accept comment="${RESCUE_TAG}" place-before=0`,
     `/ip firewall filter add chain=forward dst-address=${RESCUE_NETWORK_CIDR} connection-state=established,related action=accept comment="${RESCUE_TAG}" place-before=0`,
-    `/ip firewall filter add chain=forward src-address=${RESCUE_NETWORK_CIDR} action=drop comment="${RESCUE_TAG}" place-before=0`
+    `/ip firewall filter add chain=forward src-address=${RESCUE_NETWORK_CIDR} action=drop comment="${RESCUE_TAG}" place-before=0`,
+    `/ip firewall nat add chain=srcnat src-address=${RESCUE_NETWORK_CIDR} dst-address-list=${RESCUE_WALLED_GARDEN} action=masquerade comment="${RESCUE_TAG}"`
   ];
   return lines.join("\n");
 }
@@ -161,6 +164,8 @@ function inspectRouterState(raw, { portalHost, serverIp }) {
   const dhcpNetworkRow = dhcpNetworks.find((n) => str(n.comment) === RESCUE_TAG || str(n.address) === RESCUE_NETWORK_CIDR) || null;
   const gardenRows = addressLists.filter((l) => str(l.list) === RESCUE_WALLED_GARDEN && str(l.comment) === RESCUE_TAG);
   const filterRows = filters.filter((f) => str(f.chain) === "forward" && str(f.comment) === RESCUE_TAG);
+  const inputFilterRows = filters.filter((f) => str(f.chain) === "input" && str(f.comment) === RESCUE_TAG);
+  const natRows = (Array.isArray(raw.nats) ? raw.nats : []).filter((n) => str(n.chain) === "srcnat" && str(n.comment) === RESCUE_TAG);
 
   const conflictDetails = [];
   for (const a of addresses) {
@@ -190,7 +195,9 @@ function inspectRouterState(raw, { portalHost, serverIp }) {
       dhcpServer: Boolean(dhcpServerRow),
       dhcpNetwork: Boolean(dhcpNetworkRow),
       walledGarden: gardenRows.length,
-      filterRules: filterRows.length
+      filterRules: filterRows.length,
+      inputDnsRules: inputFilterRows.length,
+      natRules: natRows.length
     },
     subnetConflict: conflictDetails.length > 0,
     conflictDetails,
@@ -200,16 +207,17 @@ function inspectRouterState(raw, { portalHost, serverIp }) {
 
 async function readRouterRescueRaw(svc) {
   return svc._withConnection("rescue dhcp status", async (connection) => {
-    const [pppoeServers, pools, addresses, dhcpServers, dhcpNetworks, addressLists, filters] = await Promise.all([
+    const [pppoeServers, pools, addresses, dhcpServers, dhcpNetworks, addressLists, filters, nats] = await Promise.all([
       connection.write("/interface/pppoe-server/server/print"),
       connection.write("/ip/pool/print"),
       connection.write("/ip/address/print"),
       connection.write("/ip/dhcp-server/print"),
       connection.write("/ip/dhcp-server/network/print"),
       connection.write("/ip/firewall/address-list/print"),
-      connection.write("/ip/firewall/filter/print")
+      connection.write("/ip/firewall/filter/print"),
+      connection.write("/ip/firewall/nat/print").catch(() => [])
     ]);
-    return { pppoeServers, pools, addresses, dhcpServers, dhcpNetworks, addressLists, filters };
+    return { pppoeServers, pools, addresses, dhcpServers, dhcpNetworks, addressLists, filters, nats };
   });
 }
 
@@ -254,9 +262,9 @@ async function getRescueDhcpStatus({ tenantId, routerId, portalHost, serverIp } 
   };
 }
 
-function findPlaceBeforeId(filters) {
-  const forwardRules = (Array.isArray(filters) ? filters : []).filter((f) => str(f.chain) === "forward");
-  const target = forwardRules.find((f) => {
+function findPlaceBeforeId(filters, chain = "forward") {
+  const chainRules = (Array.isArray(filters) ? filters : []).filter((f) => str(f.chain) === chain);
+  const target = chainRules.find((f) => {
     if (str(f.comment) === RESCUE_TAG) return false;
     const act = str(f.action).toLowerCase();
     return act === "fasttrack-connection" || act === "drop" || act === "reject";
@@ -301,9 +309,17 @@ async function applyRescueDhcp({ tenantId, routerId, interfaceName, portalHost, 
       await connection.write("/ip/dhcp-server/network/add", wp({
         address: RESCUE_NETWORK_CIDR,
         gateway: RESCUE_GATEWAY,
-        "dns-server": "1.1.1.1,8.8.8.8",
+        "dns-server": RESCUE_GATEWAY,
         comment: RESCUE_TAG
       }));
+    } else {
+      const netRow = (raw.dhcpNetworks || []).find((n) => str(n.comment) === RESCUE_TAG || str(n.address) === RESCUE_NETWORK_CIDR);
+      if (netRow && netRow[".id"] && str(netRow["dns-server"]) !== RESCUE_GATEWAY) {
+        await connection.write("/ip/dhcp-server/network/set", wp({
+          ".id": str(netRow[".id"]),
+          "dns-server": RESCUE_GATEWAY
+        }));
+      }
     }
     if (!state.components.dhcpServer) {
       await connection.write("/ip/dhcp-server/add", wp({
@@ -331,9 +347,19 @@ async function applyRescueDhcp({ tenantId, routerId, interfaceName, portalHost, 
       }
     }
 
+    const existingInputFilters = (raw.filters || []).filter((f) => str(f.chain) === "input" && str(f.comment) === RESCUE_TAG);
+    const inputPlaceBefore = findPlaceBeforeId(raw.filters, "input");
+    for (const proto of ["udp", "tcp"]) {
+      if (!existingInputFilters.some((f) => str(f.protocol) === proto && str(f["dst-port"]) === "53" && str(f.action) === "accept")) {
+        const params = { chain: "input", "src-address": RESCUE_NETWORK_CIDR, protocol: proto, "dst-port": "53", action: "accept", comment: RESCUE_TAG };
+        if (inputPlaceBefore) params["place-before"] = inputPlaceBefore;
+        await connection.write("/ip/firewall/filter/add", wp(params));
+      }
+    }
+
     const existingFilters = (raw.filters || []).filter((f) => str(f.chain) === "forward" && str(f.comment) === RESCUE_TAG);
     const hasFilter = (pred) => existingFilters.some(pred);
-    const placeBefore = findPlaceBeforeId(raw.filters);
+    const placeBefore = findPlaceBeforeId(raw.filters, "forward");
 
     const rulesToEnsure = [
       {
@@ -363,6 +389,17 @@ async function applyRescueDhcp({ tenantId, routerId, interfaceName, portalHost, 
         const params = placeBefore ? { ...rule.params, "place-before": placeBefore } : rule.params;
         await connection.write("/ip/firewall/filter/add", wp(params));
       }
+    }
+
+    const existingNats = (raw.nats || []).filter((n) => str(n.chain) === "srcnat" && str(n.comment) === RESCUE_TAG);
+    if (!existingNats.some((n) => str(n["dst-address-list"]) === RESCUE_WALLED_GARDEN && str(n.action) === "masquerade")) {
+      await connection.write("/ip/firewall/nat/add", wp({
+        chain: "srcnat",
+        "src-address": RESCUE_NETWORK_CIDR,
+        "dst-address-list": RESCUE_WALLED_GARDEN,
+        action: "masquerade",
+        comment: RESCUE_TAG
+      }));
     }
   });
 
@@ -397,6 +434,7 @@ async function removeRescueDhcp({ tenantId, routerId, portalHost, serverIp, acto
       }
     };
 
+    await removeMatching(raw.nats, "/ip/firewall/nat/remove", (n) => str(n.comment) === RESCUE_TAG);
     await removeMatching(raw.filters, "/ip/firewall/filter/remove", (f) => str(f.comment) === RESCUE_TAG);
     await removeMatching(raw.addressLists, "/ip/firewall/address-list/remove", (l) => str(l.list) === RESCUE_WALLED_GARDEN && str(l.comment) === RESCUE_TAG);
     await removeMatching(raw.dhcpServers, "/ip/dhcp-server/remove", (d) => str(d.name) === RESCUE_DHCP_NAME || str(d.comment) === RESCUE_TAG);
