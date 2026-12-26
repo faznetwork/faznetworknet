@@ -1178,5 +1178,20 @@
   "sc_billing_pay_renew_title": "Pay & Renew Now (bKash / Nagad)",
   "sc_billing_pay_renew_sub": "Send Money with your Reference ID, then enter your TrxID to renew immediately.",
   "sc_billing_reference_label": "Your Reference ID",
-  "sc_billing_wallet_sub": "Optional advance balance & auto-renew via WhatsApp OTP"
+  "sc_billing_wallet_sub": "Optional advance balance & auto-renew via WhatsApp OTP",
+  "sc_tab_home": "Home",
+  "sc_live_badge": "Live",
+  "sc_run_test_short": "Run Test",
+  "sc_expires_prefix": "Expires",
+  "sc_pay_prefix": "Pay",
+  "sc_qa_pay_bill": "Pay Bill",
+  "sc_qa_speed_test": "Speed Test",
+  "sc_qa_refresh": "Refresh",
+  "sc_qa_billing": "Billing & Receipts",
+  "sc_qa_support": "Support",
+  "sc_qa_refer": "Refer & Earn",
+  "sc_qa_reboot_onu": "ONU Reboot",
+  "sc_qa_reset_onu": "ONU Reset",
+  "sc_billing_auto_note": "Send Money with your Reference ID — your line auto-renews in 1–2 minutes (no TrxID needed).",
+  "sc_billing_trx_toggle": "Didn't auto-renew after 5 min? Verify with TrxID"
 }

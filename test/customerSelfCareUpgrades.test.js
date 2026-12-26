@@ -284,8 +284,8 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.doesNotMatch(view, /\bslate-\d+\b/, 'customer-dashboard.ejs must have 0 slate-* classes');
   assert.doesNotMatch(view, /\bbg-blue-\d+\b/, 'customer-dashboard.ejs must have 0 bg-blue-* classes');
 
-  // Forest-charcoal dark mode + warm-stone light mode tokens
-  assert.ok(view.includes('#fafaf9') && view.includes('#1c1917'), 'Warm-stone light palette present');
+  // Super-App light mode + Forest-Charcoal dark mode tokens
+  assert.ok(view.includes('#f4f7fb') && view.includes('#1c1917'), 'Super-app light palette present');
   assert.ok(view.includes('#0d1511') && view.includes('#121d17') && view.includes('#52c496'), 'Forest-charcoal dark palette present');
 
   // Dynamic branding & 4-tab structure
@@ -293,8 +293,8 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v9
-  assert.ok(sw.includes('faz-selfcare-shell-v9'), 'sw.js bumped to faz-selfcare-shell-v9');
+  // Service worker v10
+  assert.ok(sw.includes('faz-selfcare-shell-v10'), 'sw.js bumped to faz-selfcare-shell-v10');
   assert.ok(view.includes('/downloads/faz-care.apk'), 'customer-dashboard.ejs must link /downloads/faz-care.apk for browser fallback');
   assert.ok(!view.includes('cdn.tailwindcss.com'), 'customer-dashboard.ejs must not depend on cdn.tailwindcss.com');
   assert.ok(!view.includes('"/portal"') && !view.includes("'/portal'"), 'customer-dashboard.ejs must not redirect to /portal');
