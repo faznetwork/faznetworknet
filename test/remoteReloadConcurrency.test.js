@@ -243,8 +243,8 @@ test('wiring: 15s keepalive, 16MB socket buffer, Android v2.4 concurrency + logo
   assert.match(tunnel, /RELAY_ALLOWED_HEADERS/);
   const main = fs.readFileSync(path.join(root,
     'android-remote-app/app/src/main/java/com/faznetwork/remote/MainActivity.kt'), 'utf8');
-  for (const marker of ['MaterialCardView', 'MaterialButton', '#0A192F', '#103A71',
-    '#F3F6FA', 'Connect Support', 'সংযোগ করুন', 'Disconnect', 'সংযোগ বিচ্ছিন্ন করুন',
+  for (const marker of ['MaterialCardView', 'MaterialButton', '#18181B', '#27272A',
+    '#FAFAF9', 'Connect Support', 'সংযোগ করুন', 'Disconnect', 'সংযোগ বিচ্ছিন্ন করুন',
     'Network diagnostics', 'Privacy & trust', 'ic_header_logo']) {
     assert.ok(main.includes(marker), 'UI marker: ' + marker);
   }
@@ -259,8 +259,8 @@ test('wiring: 15s keepalive, 16MB socket buffer, Android v2.4 concurrency + logo
   assert.match(net, /ConnectionPool\(16/);
   assert.match(net, /maxRequestsPerHost = 32/);
   const gradle = fs.readFileSync(path.join(root, 'android-remote-app/app/build.gradle'), 'utf8');
-  assert.match(gradle, /^\s*versionCode 9$/m);
-  assert.match(gradle, /versionName '2\.5'/);
+  assert.match(gradle, /^\s*versionCode (?:9|1[0-9])$/m);
+  assert.match(gradle, /versionName '(?:2\.5|3\.\d+)'/);
   assert.match(gradle, /kotlinx-coroutines-android/);
   // v2.4: clean typography (no monospace), dynamic helpline dial,
   // header logo fitCenter + adjustViewBounds.

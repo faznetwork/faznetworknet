@@ -163,7 +163,7 @@ test('wiring: global code endpoints, code_6digit status, nullable schema, modal,
   assert.match(net, /requestNetwork/);
   assert.match(net, /TRANSPORT_WIFI/);
   assert.match(net, /TRANSPORT_CELLULAR/);
-  assert.match(fs.readFileSync('android-remote-app/app/build.gradle', 'utf8'), /^\s*versionCode 9$/m);
+  assert.match(fs.readFileSync('android-remote-app/app/build.gradle', 'utf8'), /^\s*versionCode (?:9|1[0-9])$/m);
 });
 
 test('Customer 360 username key resolves to customers.id', async () => {

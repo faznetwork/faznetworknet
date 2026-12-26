@@ -143,10 +143,11 @@
       gen.appendChild(el("i", "bi bi-phone me-1"));
       gen.appendChild(el("span", null, t("mcr_generate_code", "Generate Code")));
       gen.addEventListener("click", function () {
+        var custKey = c.id != null ? c.id : c.username;
         startCode((c.name || "") + " · " + c.username,
-          "/api/customers/" + encodeURIComponent(c.username) + "/remote-app-code",
-          "/api/customers/" + encodeURIComponent(c.username) + "/remote-app-code/status",
-          "/api/customers/" + encodeURIComponent(c.username) + "/remote-app-code/stop",
+          "/api/customers/" + encodeURIComponent(custKey) + "/remote-app-code",
+          "/api/customers/" + encodeURIComponent(custKey) + "/remote-app-code/status",
+          "/api/customers/" + encodeURIComponent(custKey) + "/remote-app-code/stop",
           gen);
       });
       card.appendChild(gen);

@@ -56,13 +56,13 @@ function currentSession(row) {
 
 // Customer pairing is always restricted to the current tenant, including super-admins.
 async function resolveReqCustomer(req) {
-  return svc.resolveCustomer({ tenantId: tenantOf(req), customerKey: req.params.id });
+  return svc.resolveCustomer({ tenantId: tenantOf(req), customerKey: req.params.id, byUsername: req.query?.by === 'username' });
 }
 
 // Admin: generate code for a customer
 router.post('/customers/:id/remote-app-code', adminOnly, async (req, res) => {
   try {
-    const out = await svc.createSession({ tenantId: tenantOf(req), customerId: req.params.id, createdBy: req.session?.adminUser || 'admin' });
+    const out = await svc.createSession({ tenantId: tenantOf(req), customerId: req.params.id, createdBy: req.session?.adminUser || 'admin', byUsername: req.query?.by === 'username' });
     await audit(req, { action: 'REMOTE_ROUTER_CODE_CREATED', resourceType: 'customer', resourceId: req.params.id, details: { sessionId: out.session.id } });
     res.json({ success: true, code: out.code, code_6digit: out.code, appSecret: out.appSecret, sessionId: out.session.id, pairExpiresAt: out.pairExpiresAt });
   } catch (e) { fail(res, e); }

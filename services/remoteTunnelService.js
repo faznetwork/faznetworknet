@@ -208,8 +208,9 @@ async function resolveCustomer({ tenantId, customerKey, query, byUsername = fals
   const r = await q(query)(
     `SELECT id, tenant_id, username FROM customers
       WHERE (id::text=$1 OR LOWER(username)=LOWER($1))
-        AND tenant_id=$2 AND (CASE WHEN $3::boolean THEN LOWER(username)=LOWER($1) WHEN $1 ~ '^[0-9]+$' THEN id::text=$1 ELSE LOWER(username)=LOWER($1) END)
-      ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END, id
+        AND tenant_id=$2
+        AND (CASE WHEN $3::boolean THEN LOWER(username)=LOWER($1) ELSE TRUE END)
+      ORDER BY CASE WHEN $3::boolean THEN 0 WHEN id::text=$1 THEN 0 ELSE 1 END, id
       LIMIT 1`,
     [key, tenantId, byUsername]);
   return r.rows[0] || null;

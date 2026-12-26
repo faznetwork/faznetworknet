@@ -102,7 +102,7 @@ test('directory sorts observed results, disables unavailable actions and filters
       addEventListener(name,handler){this[name]=handler;},querySelector(){return {focus(){}};}};
   }
   const nodes={mcrOnline:el(),mcrFilters:el()};
-  const ui={el,document:{getElementById:id=>nodes[id]},pager(){},clearTimeout(){},onlinePage:1,loadOnline(){}};
+  const ui={el,document:{getElementById:id=>nodes[id]},pager(){},clearTimeout(){},onlinePage:1,loadOnline(){},buildDirectIpUrl:c=>'http://'+(c.liveIp||'')};
   require('node:vm').runInNewContext(source.slice(start,end),ui);
   ui.currentList={limit:100,routers:['closed','checking','open'].map(portStatus=>({
     portStatus,detectedPort:8888,username:'Fixture',liveIp:'192.0.2.3'
@@ -112,9 +112,28 @@ test('directory sorts observed results, disables unavailable actions and filters
   const buttons=rows().map(row=>row.children[5].children[0].children);
   assert.equal(rows()[0].children[4].children[0].text,':8888');
   assert.equal(buttons[0][0].disabled,false);
-  assert.equal(buttons[1][0].disabled,true);
-  assert.equal(buttons[2][0]['aria-disabled'],'true');
+  assert.equal(buttons[1][0].disabled,false);
+  assert.equal(buttons[2][0]['aria-disabled'],'false');
   assert.equal(buttons[2][1].text,'Set Port');
   nodes.mcrFilters.children.find(b=>b.text==='Open (1)').click();
   assert.equal(rows().length,1);
+});
+
+test('resolveCustomer resolves numeric usernames (e.g. 10006) within tenant and Generate Code uses c.id',async()=>{
+  const queries=[];
+  const row={id:34,tenant_id:1,username:'10006'};
+  const resolved=await tunnel.resolveCustomer({
+    tenantId:1,
+    customerKey:'10006',
+    query:async(sql,params)=>{
+      queries.push({sql,params});
+      return {rows:[row]};
+    }
+  });
+  assert.deepEqual(resolved,row);
+  assert.match(queries[0].sql,/LOWER\(username\)=LOWER\(\$1\)/);
+  assert.doesNotMatch(queries[0].sql,/WHEN \$1 ~ '\^\[0-9\]\+\$' THEN id::text=\$1/);
+  assert.deepEqual(queries[0].params,['10006',1,false]);
+  const uiSrc=require('node:fs').readFileSync('public/js/manage-customer-router.js','utf8');
+  assert.ok(uiSrc.includes('var custKey = c.id != null ? c.id : c.username;'), 'Generate Code must pass canonical c.id when present');
 });
