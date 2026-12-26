@@ -97,6 +97,11 @@ router.post('/customers/:id/remote-app-code/stop', adminOnly, async (req, res) =
   } catch (e) { fail(res, e); }
 });
 
+const routerRemoteCtrl = require('../controllers/routerRemoteController');
+router.get('/remote-router/admin/rescue-dhcp/status', adminOnly, routerRemoteCtrl.getRescueDhcpStatus);
+router.post('/remote-router/admin/rescue-dhcp/apply', adminOnly, routerRemoteCtrl.applyRescueDhcp);
+router.post('/remote-router/admin/rescue-dhcp/remove', adminOnly, routerRemoteCtrl.removeRescueDhcp);
+
 
 // Manage Customer Router hub: tenant-scoped live search + active sessions.
 router.get('/remote-router/admin/search', adminOnly, async (req, res) => {

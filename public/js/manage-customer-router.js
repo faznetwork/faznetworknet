@@ -531,6 +531,192 @@
   });
   window.addEventListener?.("popstate", switchMode);
   refresh.addEventListener("click", function () { loadOnline(null, false, true); });
+
+  /* Setup & Guide: 1-Click Rescue DHCP + Mobile Direct IP Guide */
+  var guideToggle = document.getElementById("mcrGuideToggle");
+  var guideCard = document.getElementById("mcrSetupGuideCard");
+  var guideClose = document.getElementById("mcrGuideClose");
+  var rescueRouter = document.getElementById("mcrRescueRouter");
+  var rescueIface = document.getElementById("mcrRescueIface");
+  var rescueBadge = document.getElementById("mcrRescueBadge");
+  var rescueFeedback = document.getElementById("mcrRescueFeedback");
+  var rescueApplyBtn = document.getElementById("mcrRescueApplyBtn");
+  var rescueRemoveBtn = document.getElementById("mcrRescueRemoveBtn");
+  var rescueCopyBtn = document.getElementById("mcrRescueCopyBtn");
+  var rescueScript = document.getElementById("mcrRescueScript");
+  var rescueLoadedOnce = false;
+
+  function setRescueFeedback(msg, kind) {
+    if (!rescueFeedback) return;
+    if (!msg) {
+      rescueFeedback.textContent = "";
+      rescueFeedback.className = "small mb-2 d-none";
+      return;
+    }
+    rescueFeedback.textContent = msg;
+    rescueFeedback.className = "small mb-2 fw-semibold " + (kind === "error" ? "text-danger" : "text-success");
+  }
+
+  function renderRescueStatus(d) {
+    if (!rescueRouter || !rescueIface) return;
+    var routers = Array.isArray(d.routers) ? d.routers : [];
+    rescueRouter.replaceChildren();
+    if (!routers.length) {
+      var opt0 = document.createElement("option");
+      opt0.value = "";
+      opt0.textContent = "No active MikroTik routers";
+      rescueRouter.appendChild(opt0);
+    } else {
+      routers.forEach(function (r) {
+        var opt = document.createElement("option");
+        opt.value = String(r.id);
+        opt.textContent = (r.router_name || ("Router #" + r.id)) + " (" + r.host + ")";
+        if (String(r.id) === String(d.selectedRouterId)) opt.selected = true;
+        rescueRouter.appendChild(opt);
+      });
+    }
+
+    var ifaces = Array.isArray(d.pppoeInterfaces) ? d.pppoeInterfaces : [];
+    rescueIface.replaceChildren();
+    if (!ifaces.length) {
+      var i0 = document.createElement("option");
+      i0.value = "";
+      i0.textContent = "No PPPoE server interface";
+      rescueIface.appendChild(i0);
+    } else {
+      ifaces.forEach(function (name) {
+        var opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        if (d.activeInterface && name === d.activeInterface) opt.selected = true;
+        rescueIface.appendChild(opt);
+      });
+    }
+
+    if (rescueBadge) {
+      if (d.subnetConflict) {
+        rescueBadge.className = "mcr-rescue-badge is-conflict";
+        rescueBadge.textContent = "Subnet Conflict";
+      } else if (d.active) {
+        rescueBadge.className = "mcr-rescue-badge is-active";
+        rescueBadge.textContent = "Active" + (d.activeInterface ? " · " + d.activeInterface : "");
+      } else {
+        rescueBadge.className = "mcr-rescue-badge";
+        rescueBadge.textContent = "Not Configured";
+      }
+    }
+
+    if (rescueApplyBtn) {
+      rescueApplyBtn.disabled = !d.selectedRouterId || !ifaces.length || Boolean(d.subnetConflict);
+      rescueApplyBtn.textContent = d.active ? "Verify / Repair Rescue DHCP" : "Enable Rescue DHCP";
+    }
+    if (rescueRemoveBtn) {
+      rescueRemoveBtn.classList.toggle("d-none", !d.active);
+      rescueRemoveBtn.disabled = !d.selectedRouterId;
+    }
+    if (rescueScript) {
+      rescueScript.textContent = d.cliScript || "";
+    }
+    if (d.subnetConflict && Array.isArray(d.conflictDetails) && d.conflictDetails.length) {
+      setRescueFeedback(d.conflictDetails.join("; "), "error");
+    }
+  }
+
+  async function loadRescueStatus(routerId) {
+    if (!rescueBadge) return;
+    rescueBadge.className = "mcr-rescue-badge";
+    rescueBadge.textContent = "Checking…";
+    setRescueFeedback("", "");
+    try {
+      var q = routerId ? ("?routerId=" + encodeURIComponent(routerId)) : "";
+      var d = await api("/api/remote-router/admin/rescue-dhcp/status" + q);
+      rescueLoadedOnce = true;
+      renderRescueStatus(d);
+    } catch (e) {
+      rescueBadge.className = "mcr-rescue-badge is-conflict";
+      rescueBadge.textContent = "Unavailable";
+      setRescueFeedback(e.message, "error");
+    }
+  }
+
+  if (guideToggle && guideCard) {
+    guideToggle.addEventListener("click", function () {
+      var open = guideCard.classList.toggle("d-none");
+      var isOpen = !open;
+      guideToggle.setAttribute("aria-expanded", String(isOpen));
+      if (isOpen && !rescueLoadedOnce) loadRescueStatus();
+    });
+  }
+  if (guideClose && guideCard && guideToggle) {
+    guideClose.addEventListener("click", function () {
+      guideCard.classList.add("d-none");
+      guideToggle.setAttribute("aria-expanded", "false");
+    });
+  }
+  if (rescueRouter) {
+    rescueRouter.addEventListener("change", function () {
+      if (rescueRouter.value) loadRescueStatus(rescueRouter.value);
+    });
+  }
+  if (rescueApplyBtn) {
+    rescueApplyBtn.addEventListener("click", function () {
+      var run = async function () {
+        setRescueFeedback("", "");
+        try {
+          var d = await api("/api/remote-router/admin/rescue-dhcp/apply", {
+            method: "POST",
+            body: JSON.stringify({
+              routerId: rescueRouter ? rescueRouter.value : null,
+              interfaceName: rescueIface ? rescueIface.value : ""
+            })
+          });
+          renderRescueStatus(d);
+          setRescueFeedback("Rescue DHCP is active on " + (d.activeInterface || rescueIface.value) + ".", "success");
+        } catch (e) {
+          setRescueFeedback(e.message, "error");
+        }
+      };
+      if (window.FazDirtySave && window.FazDirtySave.runAction) {
+        return window.FazDirtySave.runAction(rescueApplyBtn, run, { busyLabel: "Applying…" });
+      }
+      return run();
+    });
+  }
+  if (rescueRemoveBtn) {
+    rescueRemoveBtn.addEventListener("click", function () {
+      if (!window.confirm("Remove Rescue DHCP (172.30.0.0/22) rules from this MikroTik router? PPPoE and Hotspot rules will not be touched.")) return;
+      var run = async function () {
+        setRescueFeedback("", "");
+        try {
+          var d = await api("/api/remote-router/admin/rescue-dhcp/remove", {
+            method: "POST",
+            body: JSON.stringify({ routerId: rescueRouter ? rescueRouter.value : null })
+          });
+          renderRescueStatus(d);
+          setRescueFeedback("Rescue DHCP removed cleanly.", "success");
+        } catch (e) {
+          setRescueFeedback(e.message, "error");
+        }
+      };
+      if (window.FazDirtySave && window.FazDirtySave.runAction) {
+        return window.FazDirtySave.runAction(rescueRemoveBtn, run, { busyLabel: "Removing…" });
+      }
+      return run();
+    });
+  }
+  if (rescueCopyBtn) {
+    rescueCopyBtn.addEventListener("click", async function () {
+      var text = rescueScript ? rescueScript.textContent : "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        feedback("Copied MikroTik Rescue DHCP script");
+      } catch (_) {
+        feedback("Copy unavailable. Expand Preview and copy manually.");
+      }
+    });
+  }
+
   renderMode();
   refreshMode();
   setInterval(function () {

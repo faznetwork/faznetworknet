@@ -6,6 +6,7 @@
 
 const db = require("../db");
 const service = require("../services/routerRemoteService");
+const rescueDhcpService = require("../services/routerRescueDhcpService");
 const { audit } = require("../services/auditService");
 
 const { requestTenantId: tenantIdOf } = require('../utils/customerIdentity');
@@ -148,5 +149,45 @@ exports.updateRouterPublicSettings = async (req, res) => {
       after: saved
     });
     return res.json({ success: true, router: saved });
+  } catch (error) { return sendError(res, error); }
+};
+
+function resolvePortalHost(req, res) {
+  return (res && res.locals && res.locals.portalBaseUrl) || (req.get ? req.get("host") : "") || "";
+}
+
+exports.getRescueDhcpStatus = async (req, res) => {
+  try {
+    const status = await rescueDhcpService.getRescueDhcpStatus({
+      tenantId: tenantIdOf(req),
+      routerId: req.query.routerId,
+      portalHost: resolvePortalHost(req, res)
+    });
+    return res.json({ success: true, ...status });
+  } catch (error) { return sendError(res, error); }
+};
+
+exports.applyRescueDhcp = async (req, res) => {
+  try {
+    const status = await rescueDhcpService.applyRescueDhcp({
+      tenantId: tenantIdOf(req),
+      routerId: req.body?.routerId,
+      interfaceName: req.body?.interfaceName,
+      portalHost: resolvePortalHost(req, res),
+      actor: req
+    });
+    return res.json({ success: true, ...status });
+  } catch (error) { return sendError(res, error); }
+};
+
+exports.removeRescueDhcp = async (req, res) => {
+  try {
+    const status = await rescueDhcpService.removeRescueDhcp({
+      tenantId: tenantIdOf(req),
+      routerId: req.body?.routerId,
+      portalHost: resolvePortalHost(req, res),
+      actor: req
+    });
+    return res.json({ success: true, ...status });
   } catch (error) { return sendError(res, error); }
 };
