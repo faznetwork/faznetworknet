@@ -639,18 +639,25 @@
     }
   }
 
+  function setGuideOpen(isOpen) {
+    if (!guideCard || !guideToggle) return;
+    guideCard.hidden = !isOpen;
+    guideCard.classList.toggle("d-none", !isOpen);
+    guideToggle.setAttribute("aria-expanded", String(isOpen));
+    guideToggle.classList.toggle("mcr-btn-dark", isOpen);
+    guideToggle.classList.toggle("btn-outline-secondary", !isOpen);
+    if (isOpen && !rescueLoadedOnce) loadRescueStatus();
+  }
+
   if (guideToggle && guideCard) {
     guideToggle.addEventListener("click", function () {
-      var open = guideCard.classList.toggle("d-none");
-      var isOpen = !open;
-      guideToggle.setAttribute("aria-expanded", String(isOpen));
-      if (isOpen && !rescueLoadedOnce) loadRescueStatus();
+      var isCurrentlyOpen = !guideCard.hidden && !guideCard.classList.contains("d-none");
+      setGuideOpen(!isCurrentlyOpen);
     });
   }
   if (guideClose && guideCard && guideToggle) {
     guideClose.addEventListener("click", function () {
-      guideCard.classList.add("d-none");
-      guideToggle.setAttribute("aria-expanded", "false");
+      setGuideOpen(false);
     });
   }
   if (rescueRouter) {
