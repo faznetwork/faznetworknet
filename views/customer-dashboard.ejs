@@ -7,7 +7,7 @@
  <% const careBrandTitle = isRootBrand ? "FAZ Care" : brandName; %>
  <% const careSupportTitle = isRootBrand ? "FAZ Care Support" : (brandName + " Support"); %>
  <title><%= careBrandTitle %> — <%= brandName %></title>
- <meta name="theme-color" content="#0f62fe">
+ <meta name="theme-color" content="#065f46">
  <meta name="apple-mobile-web-app-capable" content="yes">
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
  <meta name="apple-mobile-web-app-title" content="<%= careBrandTitle %>">
@@ -29,16 +29,16 @@
  <link rel="stylesheet" href="/css/receipt-print.css">
  <style>
   :root{
-   --sc-bg:#f4f7fb;
+   --sc-bg:#fafaf9;
    --sc-surface:#ffffff;
-   --sc-muted-bg:#fafaf9;
-   --sc-border:#e8eef5;
-   --sc-border-strong:#d4dfec;
+   --sc-muted-bg:#f5f5f4;
+   --sc-border:#e7e5e4;
+   --sc-border-strong:#d6d3d1;
    --sc-text:#1c1917;
    --sc-muted:#57534e;
    --sc-subtle:#78716c;
-   --sc-brand:#0f62fe;
-   --sc-brand-end:#1366e6;
+   --sc-brand:#065f46;
+   --sc-brand-end:#047857;
    --sc-accent:#059669;
    --sc-accent-hover:#047857;
    --sc-accent-soft:#ecfdf5;
@@ -47,7 +47,7 @@
    --sc-gold-soft:#fef3c7;
    --sc-danger:#dc2626;
    --sc-danger-soft:#fef2f2;
-   --sc-shadow:0 8px 24px -12px rgba(15,98,254,.12),0 2px 8px -4px rgba(28,25,23,.06);
+   --sc-shadow:0 8px 24px -12px rgba(6,95,70,.14),0 2px 8px -4px rgba(28,25,23,.06);
   }
   html[data-theme="dark"],html[data-bs-theme="dark"]{
    --sc-bg:#0d1511;
@@ -58,8 +58,8 @@
    --sc-text:#edf2ee;
    --sc-muted:#9db3a6;
    --sc-subtle:#7f9688;
-   --sc-brand:#1366e6;
-   --sc-brand-end:#0f4c81;
+   --sc-brand:#065f46;
+   --sc-brand-end:#047857;
    --sc-accent:#52c496;
    --sc-accent-hover:#3fb084;
    --sc-accent-soft:rgba(82,196,150,.15);
@@ -98,7 +98,10 @@
   .sc-subtle{color:var(--sc-subtle)}
   .sc-accent-text{color:var(--sc-accent-text)}
   .sc-brand-text{color:var(--sc-brand)}
-  html[data-theme="dark"] .sc-brand-text{color:#60a5fa}
+  html[data-theme="dark"] .sc-brand-text{color:#52c496}
+  .sc-seg-wrap{display:flex;gap:.25rem;padding:.25rem;border-radius:.85rem;background:var(--sc-muted-bg);border:1px solid var(--sc-border)}
+  .sc-seg-btn{flex:1 1 0%;padding:.5rem .75rem;border-radius:.65rem;font-size:.75rem;font-weight:700;text-align:center;color:var(--sc-muted);transition:all .15s}
+  .sc-seg-btn.is-active{background:var(--sc-brand);color:#ffffff}
   .sc-border{border-color:var(--sc-border)}
   .sc-input{
    background:var(--sc-surface);
@@ -108,7 +111,7 @@
    outline:none;
    transition:border-color .15s,box-shadow .15s;
   }
-  .sc-input:focus{border-color:var(--sc-brand);box-shadow:0 0 0 3px rgba(15,98,254,.14)}
+  .sc-input:focus{border-color:var(--sc-brand);box-shadow:0 0 0 3px rgba(6,95,70,.16)}
   .sc-btn-primary{
    background:var(--sc-brand);
    color:#ffffff;
@@ -376,6 +379,14 @@
   </footer>
  </main>
 
+ <script>
+  try{
+   if(!localStorage.getItem("faz_lang")&&!localStorage.getItem("faz_preferred_lang")){
+    localStorage.setItem("faz_lang","bn");
+    document.documentElement.lang="bn";
+   }
+  }catch(_){}
+ </script>
  <script src="/js/i18n.js?v=20261226"></script>
  <script src="/js/date-format.js?v=20261226"></script>
  <script>
@@ -1105,7 +1116,7 @@
      // 0: Overlapping 2x4 Quick Action Grid
      html+='<section class="sc-qa-card p-3.5">'
       +'<div class="grid grid-cols-4 gap-1">'
-      +qaBtn("qaPayBtn","wallet","#0f62fe","#eef4ff","sc_qa_pay_bill","Pay Bill")
+      +qaBtn("qaPayBtn","wallet","#065f46","#ecfdf5","sc_qa_pay_bill","Pay Bill")
       +qaBtn("qaSpeedBtn","gauge","#059669","#ecfdf5","sc_qa_speed_test","Speed Test")
       +qaBtn("qaRefreshBtn","refresh","#7c3aed","#f3e8ff","sc_qa_refresh","Refresh")
       +qaBtn("qaBillingBtn","receipt","#d97706","#fef3c7","sc_qa_billing","Billing & Receipts")
@@ -1163,28 +1174,45 @@
       +'<div id="macResetPendingPanel" class="mt-3 hidden"><div id="macResetPendingNote" class="sc-badge-warn rounded-xl p-3"></div></div>'
       +'<div id="macResetHistoryList" class="mt-4 space-y-2">'+macResetHistoryHtml(selfCareMacResetRequests)+'</div></section>';
 
-     // 7: Billing Card 1 — Pay & Renew Bill (Auto via Reference + Collapsible TrxID fallback)
-     html+='<section class="sc-card p-5 space-y-3">'
-      +'<div><h2 class="text-base font-extrabold sc-text">'+esc(tr("sc_billing_pay_renew_title","Pay & Renew Now (bKash / Nagad)"))+'</h2><p class="mt-1 text-xs leading-5 sc-muted">'+esc(tr("sc_billing_auto_note","Send Money with your Reference ID — your line auto-renews in 1–2 minutes (no TrxID needed)."))+'</p></div>'
+     // 7: Billing Card 1 — Compact Top Summary Strip (Monthly Bill + Invoice PDF | Wallet Balance + Auto-Renew)
+     const wBal=Number(wallet.balance||0);
+     const wAuto=Boolean(wallet.autoRenew);
+     html+='<section class="sc-card p-4 sm:p-5 space-y-3">'
+      +'<div class="grid grid-cols-2 gap-3 items-start">'
+      +'<div><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_billing_monthly_bill","Monthly Bill"))+'</p>'
+      +'<p class="num-tabular mt-1 text-xl font-extrabold sc-text">'+money(c.monthlyFee||0)+'</p>'
+      +'<a href="/api/customer/invoice/pdf" target="_blank" rel="noopener" class="sc-btn-secondary mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] no-underline">'+icon("receipt","h-3.5 w-3.5")+'<span data-key="sc_download_invoice_pdf">'+esc(tr("sc_download_invoice_pdf","Download Invoice PDF"))+'</span></a></div>'
+      +'<div class="sc-split-v pl-3"><p class="text-[11px] font-bold uppercase tracking-wider sc-subtle">'+esc(tr("sc_billing_wallet","Account Wallet"))+'</p>'
+      +'<p class="num-tabular mt-1 text-xl font-extrabold sc-brand-text">'+money(wBal)+'</p>'
+      +'<label class="mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold sc-text"><input id="walletAutoRenewToggle" type="checkbox" '+(wAuto?'checked':'')+' class="h-4 w-4 accent-emerald-600"><span>'+esc(tr("sc_billing_autorenew","Auto-renew"))+'</span></label></div>'
+      +'</div>'
+      +'<div class="flex flex-wrap items-center gap-2">'
+      +(wBal>0?'<button id="walletRenewBtn" type="button" class="sc-btn-primary px-4 py-2 text-xs">'+esc(tr("sc_billing_renew_wallet","Renew from Wallet"))+'</button>':'<button id="walletRenewBtn" type="button" class="hidden"></button>')
+      +'<span id="walletAutoRenewStatus" class="text-xs sc-muted"></span><span id="walletRenewStatus" class="text-xs font-semibold sc-muted"></span>'
+      +'</div></section>';
+
+     // 8: Billing Card 2 — Single Unified "Pay & Recharge" Card with 2-Tab Segmented Switch
+     html+='<section class="sc-card p-5 space-y-4">'
+      +'<div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-base font-extrabold sc-text">'+esc(tr("sc_billing_pay_recharge","Pay & Recharge"))+'</h2></div>'
+      +'<div class="sc-seg-wrap" role="tablist">'
+      +'<button id="billingSegDirect" type="button" class="sc-seg-btn is-active" data-billing-seg="direct">'+esc(tr("sc_billing_tab_direct","Direct Bill Pay"))+'</button>'
+      +'<button id="billingSegTopup" type="button" class="sc-seg-btn" data-billing-seg="topup">'+esc(tr("sc_billing_tab_topup","Wallet Top-Up"))+'</button>'
+      +'</div>'
+      +'<div id="billingDirectPanel" class="space-y-3">'
+      +'<p class="text-xs leading-5 sc-muted">'+esc(tr("sc_billing_auto_note","Send Money with your Reference ID — your line auto-renews in 1–2 minutes (no TrxID needed)."))+'</p>'
       +'<div class="sc-badge-good flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5"><div><p class="text-[10px] font-bold uppercase tracking-wider">'+esc(tr("sc_billing_reference_label","Your Reference ID"))+'</p><p class="mono text-sm font-extrabold">'+esc(c.username)+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-copy="'+esc(c.username)+'">'+esc(tr("sc_copy","Copy"))+'</button></div>'
       +paymentAccountList(c)
       +'<details class="border-t pt-3 sc-border">'
       +'<summary class="cursor-pointer text-xs font-bold sc-brand-text">'+esc(tr("sc_billing_trx_toggle","Didn't auto-renew after 5 min? Verify with TrxID"))+'</summary>'
       +'<form id="renewForm" class="mt-3 flex flex-col gap-2.5 sm:flex-row"><input id="renewTrx" required class="sc-input mono flex-1 px-3 py-2 text-sm" placeholder="'+esc(tr("sc_topup_trx_placeholder","Enter your payment TrxID"))+'"><button id="renewBtn" type="submit" class="sc-btn-primary px-5 py-2.5 text-xs">'+esc(tr("sc_verify_renew_line","Verify & Renew Line"))+'</button></form><p id="renewResult" class="mt-2 text-xs font-semibold sc-muted"></p>'
-      +'</details></section>';
-
-     // 8: Billing Card 2 — Account Wallet & Auto-Renew
-     const wBal=Number(wallet.balance||0);
-     const wAuto=Boolean(wallet.autoRenew);
-     html+='<section class="sc-card p-5 space-y-4">'
-      +'<div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-base font-extrabold sc-text">'+esc(tr("sc_billing_wallet","Account Wallet"))+'</h2><p class="text-xs sc-muted">'+esc(tr("sc_billing_wallet_sub","Optional advance balance & auto-renew via WhatsApp OTP"))+'</p></div><p class="num-tabular text-2xl font-extrabold sc-brand-text">'+money(wBal)+'</p></div>'
-      +'<div class="flex flex-wrap items-center justify-between gap-3 sc-muted-box p-3.5"><label class="flex items-center gap-2 text-sm font-semibold sc-text"><input id="walletAutoRenewToggle" type="checkbox" '+(wAuto?'checked':'')+' class="h-4 w-4 accent-emerald-600"><span>'+esc(tr("sc_billing_autorenew","Auto-renew from wallet"))+'</span></label><span id="walletAutoRenewStatus" class="text-xs sc-muted"></span></div>'
-      +'<div class="flex flex-wrap items-center gap-2.5"><button id="walletRenewBtn" type="button" class="sc-btn-primary px-4 py-2.5 text-xs">'+esc(tr("sc_billing_renew_wallet","Renew from Wallet"))+'</button><a href="/api/customer/invoice/pdf" target="_blank" rel="noopener" class="sc-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs no-underline">'+icon("receipt","h-3.5 w-3.5")+'<span data-key="sc_download_invoice_pdf">'+esc(tr("sc_download_invoice_pdf","Download Invoice PDF"))+'</span></a><span id="walletRenewStatus" class="text-xs font-semibold sc-muted"></span></div>'
-      +'<div class="border-t pt-4 sc-border"><p class="text-xs font-bold uppercase tracking-wider sc-subtle mb-2">'+esc(tr("sc_billing_topup","Add Balance (Top-Up)"))+'</p>'
-      +'<input id="walletTopupAmount" type="number" min="100" step="10" value="'+(Math.max(100,Number(c.monthlyFee)||500))+'" class="sc-input num-tabular mb-2.5 w-full max-w-xs px-3 py-2 text-sm">'
-      +'<label class="mb-2.5 flex items-center gap-2 text-xs sc-muted"><input id="walletTopupTerms" type="checkbox" checked class="h-4 w-4 accent-emerald-600"><span>'+esc(tr("sc_terms_agree","I agree to the payment & refund terms"))+'</span></label>'
-      +'<p id="walletTopupTermsPrompt" class="mb-2 hidden text-xs font-semibold" style="color:var(--sc-danger)"></p>'
-      +'<div class="space-y-2.5">'+walletTopupPgwHtml()+'<div class="grid grid-cols-2 gap-2.5">'+walletTopupMethodsHtml(c)+'</div></div></div></section>';
+      +'</details></div>'
+      +'<div id="billingTopupPanel" class="hidden space-y-3">'
+      +'<p class="text-xs sc-muted">'+esc(tr("sc_billing_wallet_sub","Optional advance balance & auto-renew via WhatsApp OTP"))+'</p>'
+      +'<input id="walletTopupAmount" type="number" min="100" step="10" value="'+(Math.max(100,Number(c.monthlyFee)||500))+'" class="sc-input num-tabular w-full max-w-xs px-3 py-2 text-sm">'
+      +'<label class="flex items-center gap-2 text-xs sc-muted"><input id="walletTopupTerms" type="checkbox" checked class="h-4 w-4 accent-emerald-600"><span>'+esc(tr("sc_terms_agree","I agree to the payment & refund terms"))+'</span></label>'
+      +'<p id="walletTopupTermsPrompt" class="hidden text-xs font-semibold" style="color:var(--sc-danger)"></p>'
+      +'<div class="space-y-2.5">'+walletTopupPgwHtml()+'<div class="grid grid-cols-2 gap-2.5">'+walletTopupMethodsHtml(c)+'</div></div>'
+      +'</div></section>';
 
      // 9: Package Change
      html+='<section class="sc-card p-5"><h2 class="text-base font-extrabold sc-text mb-3">'+esc(tr("sc_billing_package_change","Request Package Change"))+'</h2>'
@@ -1197,10 +1225,11 @@
       +(selfCarePayments.length?selfCarePayments.map((p,idx)=>'<div class="sc-kv-row"><div><p class="num-tabular text-sm font-bold sc-text">'+money(p.amount)+'</p><p class="mono text-[11px] sc-subtle">'+esc(p.trx_id||"—")+' · '+esc(date(p.created_at))+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-payment-receipt="'+idx+'">'+esc(tr("sc_view_receipt","Receipt"))+'</button></div>').join(""):'<p class="text-sm sc-muted">'+esc(tr("sc_no_payments","No payments yet."))+'</p>')
       +'</div></section>';
 
-     // 11: Wallet History
-     html+='<section class="sc-card p-5"><h2 class="text-base font-extrabold sc-text mb-2">'+esc(tr("sc_billing_wallet_history","Wallet Transactions"))+'</h2><div>'
-      +(selfCareWalletHistory.length?selfCareWalletHistory.map((h,idx)=>{const debit=h.type==="renewal_debit"||h.type==="admin_debit";return '<div class="sc-kv-row"><div><p class="num-tabular text-sm font-bold sc-text">'+(debit?"- ":"+ ")+money(h.amount)+'</p><p class="text-xs sc-muted">'+esc(receiptTypeLabel(h.type,false))+' · '+esc(date(h.createdAt))+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-wallet-receipt="'+idx+'">'+esc(tr("sc_view_receipt","Receipt"))+'</button></div>';}).join(""):'<p class="text-sm sc-muted">'+esc(tr("sc_no_wallet_tx","No wallet transactions yet."))+'</p>')
-      +'</div></section>';
+     // 11: Wallet History (compact collapsible when empty)
+     const walletListHtml=selfCareWalletHistory.length
+      ?selfCareWalletHistory.map((h,idx)=>{const debit=h.type==="renewal_debit"||h.type==="admin_debit";return '<div class="sc-kv-row"><div><p class="num-tabular text-sm font-bold sc-text">'+(debit?"- ":"+ ")+money(h.amount)+'</p><p class="text-xs sc-muted">'+esc(receiptTypeLabel(h.type,false))+' · '+esc(date(h.createdAt))+'</p></div><button type="button" class="sc-btn-secondary px-3 py-1.5 text-xs" data-wallet-receipt="'+idx+'">'+esc(tr("sc_view_receipt","Receipt"))+'</button></div>';}).join("")
+      :'<p class="text-xs sc-muted pt-2">'+esc(tr("sc_no_wallet_tx","No wallet transactions yet."))+'</p>';
+     html+='<section class="sc-card p-5">'+(selfCareWalletHistory.length?'<h2 class="text-base font-extrabold sc-text mb-2">'+esc(tr("sc_billing_wallet_history","Wallet Transactions"))+'</h2><div>'+walletListHtml+'</div>':'<details><summary class="cursor-pointer text-sm font-bold sc-muted">'+esc(tr("sc_billing_wallet_history","Wallet Transactions"))+' (0)</summary>'+walletListHtml+'</details>')+'</section>';
 
      // 12: Support Tab
      html+='<div class="space-y-4">'
@@ -1278,6 +1307,12 @@
       finally{pppBtn.disabled=false;pppBtn.textContent=tr("sc_pppoe_refresh","Refresh Connection");}
      });
      $("renewForm")?.addEventListener("submit",async e=>{e.preventDefault();await submitPayment("/api/customer/renew",{trxId:$("renewTrx").value.trim()},"renewResult","renewBtn",tr("sc_verify_renew_line","Verify & Renew Line"));});
+     document.querySelectorAll("[data-billing-seg]").forEach(btn=>btn.addEventListener("click",()=>{
+      const mode=btn.dataset.billingSeg;
+      document.querySelectorAll("[data-billing-seg]").forEach(b=>b.classList.toggle("is-active",b.dataset.billingSeg===mode));
+      $("billingDirectPanel")?.classList.toggle("hidden",mode!=="direct");
+      $("billingTopupPanel")?.classList.toggle("hidden",mode!=="topup");
+     }));
      $("walletTopupBkashBtn")?.addEventListener("click",()=>openTopupModal("bkash"));
      $("walletTopupNagadBtn")?.addEventListener("click",()=>openTopupModal("nagad"));
      $("walletTopupPgwBtn")?.addEventListener("click",async()=>{

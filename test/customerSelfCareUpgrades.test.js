@@ -284,8 +284,8 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.doesNotMatch(view, /\bslate-\d+\b/, 'customer-dashboard.ejs must have 0 slate-* classes');
   assert.doesNotMatch(view, /\bbg-blue-\d+\b/, 'customer-dashboard.ejs must have 0 bg-blue-* classes');
 
-  // Super-App light mode + Forest-Charcoal dark mode tokens
-  assert.ok(view.includes('#f4f7fb') && view.includes('#1c1917'), 'Super-app light palette present');
+  // Deep Forest Emerald + Warm Stone light mode + Forest-Charcoal dark mode tokens
+  assert.ok(view.includes('#fafaf9') && view.includes('#1c1917') && view.includes('#065f46'), 'Deep Forest Emerald & Warm-Stone light palette present');
   assert.ok(view.includes('#0d1511') && view.includes('#121d17') && view.includes('#52c496'), 'Forest-charcoal dark palette present');
 
   // Dynamic branding & 4-tab structure
@@ -293,8 +293,10 @@ test('Phase 2 UI: customer-dashboard typography, warm-stone/forest-charcoal them
   assert.ok(view.includes('/api/customer/live-speed') && view.includes('/api/customer/onu') && view.includes('/api/customer/pppoe/refresh'), 'Live speed, ONU, and PPPoE refresh wired');
   assert.ok(view.includes('/api/customer/speedtest/ping') && view.includes('/api/customer/speedtest/download') && view.includes('/api/customer/speedtest/upload'), 'Speed test endpoints wired');
 
-  // Service worker v10
-  assert.ok(sw.includes('faz-selfcare-shell-v10'), 'sw.js bumped to faz-selfcare-shell-v10');
+  // Service worker v11 & unified billing / default bn
+  assert.ok(sw.includes('faz-selfcare-shell-v11'), 'sw.js bumped to faz-selfcare-shell-v11');
+  assert.ok(view.includes('billingDirectPanel') && view.includes('billingTopupPanel'), 'Unified 2-tab Pay & Recharge card present');
+  assert.ok(view.includes('localStorage.getItem("faz_lang")'), 'Customer dashboard defaults to bn when no saved preference exists');
   assert.ok(view.includes('/downloads/faz-care.apk'), 'customer-dashboard.ejs must link /downloads/faz-care.apk for browser fallback');
   assert.ok(!view.includes('cdn.tailwindcss.com'), 'customer-dashboard.ejs must not depend on cdn.tailwindcss.com');
   assert.ok(!view.includes('"/portal"') && !view.includes("'/portal'"), 'customer-dashboard.ejs must not redirect to /portal');

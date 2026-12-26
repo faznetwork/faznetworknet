@@ -1193,5 +1193,9 @@
   "sc_qa_reboot_onu": "অণু রিবুট",
   "sc_qa_reset_onu": "অণু রিসেট",
   "sc_billing_auto_note": "আপনার রেফারেন্স আইডি দিয়ে Send Money করলে ১–২ মিনিটে অটো-রিনিউ হবে (TrxID লাগবে না)।",
-  "sc_billing_trx_toggle": "৫ মিনিটেও অটো-রিনিউ না হলে TrxID দিয়ে ভেরিফাই করুন"
+  "sc_billing_trx_toggle": "৫ মিনিটেও অটো-রিনিউ না হলে TrxID দিয়ে ভেরিফাই করুন",
+  "sc_billing_monthly_bill": "মাসিক বিল",
+  "sc_billing_pay_recharge": "পে ও রিচার্জ",
+  "sc_billing_tab_direct": "সরাসরি বিল পে",
+  "sc_billing_tab_topup": "ওয়ালেট টপ-আপ"
 }
