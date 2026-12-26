@@ -775,6 +775,7 @@ class MainActivity : Activity() {
                     } else if (screen == "code") {
                         handler.post { showCodeScreen() }
                     }
+                    Unit
                 }
             } catch (_: Exception) {}
         }
