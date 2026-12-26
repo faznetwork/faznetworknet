@@ -88,3 +88,127 @@ test('accessRouter mints proxyUrl alongside directUrl', async (t) => {
   assert.equal(payload.directUrl, 'http://10.20.0.234:8080');
   assert.match(payload.proxyUrl, /^\/admin\/router-proxy\/[0-9a-f]{48}\/$/);
 });
+
+test('proxyHttpRequest strips cf/referer/origin headers, sets connection: close and agent: false, and skips GET body', async () => {
+  const { EventEmitter } = require('node:events');
+  let capturedOpts = null;
+  let wroteBody = false;
+  const transport = {
+    request(opts, cb) {
+      capturedOpts = opts;
+      const req = new EventEmitter();
+      req.write = () => { wroteBody = true; };
+      req.end = () => {
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = { 'content-type': 'text/html' };
+        res.complete = true;
+        cb(res);
+        res.emit('data', Buffer.from('<html><head></head><body>ok</body></html>'));
+        res.emit('end');
+      };
+      req.destroy = () => {};
+      return req;
+    }
+  };
+  const session = { token: 'b'.repeat(48), targetIp: '10.20.0.209', targetPort: 80, protocol: 'http' };
+  const req = {
+    method: 'GET',
+    body: Buffer.from('ignored'),
+    headers: {
+      accept: 'text/html',
+      'cf-connecting-ip': '1.2.3.4',
+      'cf-ray': 'abc',
+      'cdn-loop': 'cloudflare',
+      'sec-fetch-dest': 'document',
+      origin: 'https://faznetwork.com',
+      referer: 'https://faznetwork.com/admin',
+      cookie: 'faz.sid=secret; router_lang=en'
+    }
+  };
+  let sentBody = null;
+  const res = {
+    headersSent: false,
+    statusCode: 200,
+    headers: {},
+    status(c) { this.statusCode = c; return this; },
+    setHeader(k, v) { this.headers[k] = v; },
+    send(b) { this.headersSent = true; sentBody = b; }
+  };
+
+  await proxyService.proxyHttpRequest(req, res, session, '/', { transport });
+  assert.equal(capturedOpts.agent, false);
+  assert.equal(capturedOpts.headers.connection, 'close');
+  assert.equal(capturedOpts.headers['accept-encoding'], 'identity');
+  assert.equal(capturedOpts.headers.host, '10.20.0.209');
+  assert.equal(capturedOpts.headers['cf-connecting-ip'], undefined);
+  assert.equal(capturedOpts.headers.referer, undefined);
+  assert.equal(capturedOpts.headers.origin, undefined);
+  assert.equal(capturedOpts.headers['sec-fetch-dest'], undefined);
+  assert.equal(capturedOpts.headers['content-length'], undefined);
+  assert.equal(capturedOpts.headers.cookie, 'router_lang=en');
+  assert.equal(wroteBody, false);
+  assert.equal(res.statusCode, 200);
+  assert.ok(sentBody.toString('utf8').includes(`<base href="/admin/router-proxy/${session.token}/">`));
+});
+
+test('proxyHttpRequest handles upstreamRes close without end and flushes collected body', async () => {
+  const { EventEmitter } = require('node:events');
+  const transport = {
+    request(_opts, cb) {
+      const req = new EventEmitter();
+      req.end = () => {
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = { 'content-type': 'text/plain' };
+        res.complete = false;
+        cb(res);
+        res.emit('data', Buffer.from('router-ok'));
+        res.emit('close');
+      };
+      req.destroy = () => {};
+      return req;
+    }
+  };
+  const session = { token: 'c'.repeat(48), targetIp: '10.20.0.209', targetPort: 80, protocol: 'http' };
+  let sentBody = null;
+  const res = {
+    headersSent: false,
+    statusCode: 0,
+    headers: {},
+    status(c) { this.statusCode = c; return this; },
+    setHeader(k, v) { this.headers[k] = v; },
+    send(b) { this.headersSent = true; sentBody = b; }
+  };
+
+  await proxyService.proxyHttpRequest({ method: 'GET', headers: {} }, res, session, '/', { transport });
+  assert.equal(res.statusCode, 200);
+  assert.equal(sentBody.toString('utf8'), 'router-ok');
+});
+
+test('proxyHttpRequest enforces total deadline and responds 504 when upstream hangs', async () => {
+  const { EventEmitter } = require('node:events');
+  let destroyed = false;
+  const transport = {
+    request() {
+      const req = new EventEmitter();
+      req.end = () => {};
+      req.destroy = () => { destroyed = true; };
+      return req;
+    }
+  };
+  const session = { token: 'd'.repeat(48), targetIp: '10.20.0.209', targetPort: 80, protocol: 'http' };
+  let sentBody = null;
+  const res = {
+    headersSent: false,
+    statusCode: 0,
+    status(c) { this.statusCode = c; return this; },
+    setHeader() {},
+    send(b) { this.headersSent = true; sentBody = b; }
+  };
+
+  await proxyService.proxyHttpRequest({ method: 'GET', headers: {} }, res, session, '/', { transport, deadlineMs: 40 });
+  assert.equal(destroyed, true);
+  assert.equal(res.statusCode, 504);
+  assert.match(String(sentBody), /timed out/i);
+});

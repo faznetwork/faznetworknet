@@ -7,8 +7,18 @@ const https = require("node:https");
 const PROXY_TTL_MS = 20 * 60 * 1000;
 const MAX_PROXY_SESSIONS = 2048;
 const PROXY_TIMEOUT_MS = 10000;
+const PROXY_TOTAL_DEADLINE_MS = 15000;
 const MAX_RESPONSE_BYTES = 15 * 1024 * 1024;
 const ALLOWED_PORTS = new Set([80, 443, 8080, 8888, 8081, 8000, 8443, 88]);
+const ALLOWED_UPSTREAM_HEADERS = new Set([
+  "accept",
+  "accept-language",
+  "authorization",
+  "content-type",
+  "cookie",
+  "user-agent",
+  "x-requested-with"
+]);
 
 const sessions = new Map();
 
@@ -159,63 +169,85 @@ function rewriteHtmlBody(html, token) {
 }
 
 function buildUpstreamHeaders(req, session) {
-  const headers = { ...req.headers };
-  delete headers.host;
-  delete headers.connection;
-  delete headers["content-length"];
-  delete headers["transfer-encoding"];
-  delete headers.cookie;
-  delete headers["x-forwarded-for"];
-  delete headers["x-forwarded-host"];
-  delete headers["x-forwarded-proto"];
+  const headers = {};
+  for (const [rawKey, val] of Object.entries((req && req.headers) || {})) {
+    const key = String(rawKey || "").toLowerCase();
+    if (!ALLOWED_UPSTREAM_HEADERS.has(key) || val === undefined) continue;
+    if (key === "cookie") {
+      // Strip our own admin panel session cookie so it is never leaked to customer routers.
+      const filtered = String(val)
+        .split(";")
+        .map((s) => s.trim())
+        .filter((kv) => kv && !/^faz\.sid=/i.test(kv) && !/^connect\.sid=/i.test(kv));
+      if (filtered.length) headers.cookie = filtered.join("; ");
+      continue;
+    }
+    headers[key] = val;
+  }
   headers.host = (session.targetPort === 80 && session.protocol === "http") ||
     (session.targetPort === 443 && session.protocol === "https")
     ? session.targetIp
     : `${session.targetIp}:${session.targetPort}`;
+  headers.connection = "close";
   // Force identity encoding so HTML/CSS/JS can be safely rewritten without decompression complexity.
   headers["accept-encoding"] = "identity";
-  if (req.headers.cookie) {
-    // Strip our own admin panel session cookie so it is never leaked to customer routers.
-    const filtered = String(req.headers.cookie)
-      .split(";")
-      .map((s) => s.trim())
-      .filter((kv) => kv && !/^faz\.sid=/i.test(kv) && !/^connect\.sid=/i.test(kv));
-    if (filtered.length) headers.cookie = filtered.join("; ");
-  }
   return headers;
 }
 
-function proxyHttpRequest(req, res, session, forwardPath = "/", { transport } = {}) {
+function proxyHttpRequest(req, res, session, forwardPath = "/", { transport, timeoutMs, deadlineMs } = {}) {
   const target = validateProxyTarget(session);
   const client = transport || (target.protocol === "https" ? https : http);
+  const method = String((req && req.method) || "GET").toUpperCase();
   const cleanPath = String(forwardPath || "/").startsWith("/") ? String(forwardPath || "/") : `/${forwardPath}`;
   const headers = buildUpstreamHeaders(req, target);
-  const bodyBuf = Buffer.isBuffer(req.body) ? req.body : (typeof req.body === "string" ? Buffer.from(req.body) : null);
-  if (bodyBuf && bodyBuf.length > 0) {
+  const canHaveBody = method !== "GET" && method !== "HEAD";
+  const bodyBuf = canHaveBody
+    ? (Buffer.isBuffer(req.body) ? req.body : (typeof req.body === "string" ? Buffer.from(req.body) : null))
+    : null;
+  if (canHaveBody && bodyBuf && bodyBuf.length > 0) {
     headers["content-length"] = String(bodyBuf.length);
   }
+  const effectiveTimeoutMs = Number(timeoutMs) > 0 ? Number(timeoutMs) : PROXY_TIMEOUT_MS;
+  const effectiveDeadlineMs = Number(deadlineMs) > 0 ? Number(deadlineMs) : PROXY_TOTAL_DEADLINE_MS;
 
   return new Promise((resolve) => {
     let settled = false;
-    const done = () => { if (!settled) { settled = true; resolve(); } };
+    let deadlineTimer = null;
+    const done = () => {
+      if (deadlineTimer) {
+        clearTimeout(deadlineTimer);
+        deadlineTimer = null;
+      }
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
 
     const upstreamReq = client.request({
       host: target.targetIp,
       port: target.targetPort,
-      method: req.method || "GET",
+      method,
       path: cleanPath,
       headers,
-      timeout: PROXY_TIMEOUT_MS,
+      agent: false,
+      timeout: effectiveTimeoutMs,
       ...(target.protocol === "https" ? { rejectUnauthorized: false, servername: target.targetIp } : {})
     }, (upstreamRes) => {
       const chunks = [];
       let total = 0;
+      let responseFinished = false;
       upstreamRes.on("data", (chunk) => {
         total += chunk.length;
         if (total <= MAX_RESPONSE_BYTES) chunks.push(chunk);
       });
-      upstreamRes.on("end", () => {
-        if (res.headersSent) return done();
+      const flushResponse = (fromClose = false) => {
+        if (responseFinished || res.headersSent) return done();
+        responseFinished = true;
+        if (fromClose && !upstreamRes.complete && chunks.length === 0) {
+          res.status(502).send("Customer router connection interrupted.");
+          return done();
+        }
         const rawBuf = Buffer.concat(chunks);
         const resHeaders = { ...upstreamRes.headers };
         delete resHeaders["content-length"];
@@ -244,12 +276,34 @@ function proxyHttpRequest(req, res, session, forwardPath = "/", { transport } = 
         res.setHeader("Content-Length", String(outBody.length));
         res.send(outBody);
         done();
+      };
+      upstreamRes.on("end", () => flushResponse(false));
+      upstreamRes.on("close", () => flushResponse(true));
+      upstreamRes.on("aborted", () => {
+        if (!responseFinished && !res.headersSent) {
+          responseFinished = true;
+          res.status(502).send("Customer router connection aborted.");
+        }
+        done();
       });
       upstreamRes.on("error", () => {
-        if (!res.headersSent) res.status(502).send("Customer router connection interrupted.");
+        if (!responseFinished && !res.headersSent) {
+          responseFinished = true;
+          res.status(502).send("Customer router connection interrupted.");
+        }
         done();
       });
     });
+
+    deadlineTimer = setTimeout(() => {
+      if (settled) return;
+      try { upstreamReq.destroy(new Error("Upstream router total deadline exceeded.")); } catch (_) {}
+      if (!res.headersSent) {
+        res.status(504).send("Customer router request timed out.");
+      }
+      done();
+    }, effectiveDeadlineMs);
+    if (typeof deadlineTimer.unref === "function") deadlineTimer.unref();
 
     upstreamReq.on("timeout", () => {
       upstreamReq.destroy(new Error("Upstream router timed out."));
@@ -261,7 +315,7 @@ function proxyHttpRequest(req, res, session, forwardPath = "/", { transport } = 
       done();
     });
 
-    if (bodyBuf && bodyBuf.length > 0) upstreamReq.write(bodyBuf);
+    if (canHaveBody && bodyBuf && bodyBuf.length > 0) upstreamReq.write(bodyBuf);
     upstreamReq.end();
   });
 }
@@ -272,8 +326,10 @@ function clearProxySessions() {
 
 module.exports = {
   PROXY_TTL_MS,
+  PROXY_TOTAL_DEADLINE_MS,
   ALLOWED_PORTS,
   validateProxyTarget,
+  buildUpstreamHeaders,
   createProxySession,
   getProxySession,
   rewriteLocationHeader,
