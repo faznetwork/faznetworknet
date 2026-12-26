@@ -43,10 +43,10 @@ function profileQuery(captured, options = {}) {
   return async (sql, params = []) => {
     captured.push({ sql, params });
     if (sql.includes("FROM customers c LEFT JOIN LATERAL")) return { rows: [customer] };
-    if (sql.includes("FROM pppoe_users WHERE LOWER(username)")) return { rows: [pppoe] };
+    if (sql.includes("FROM pppoe_users WHERE") && sql.includes("LOWER(username)")) return { rows: [pppoe] };
     if (sql.includes("SELECT key,value FROM app_settings WHERE key=ANY")) return { rows: [] };
     if (sql.includes("FROM customer_identity_media WHERE customer_id")) return { rows: photoExists ? [{ "1": 1 }] : [] };
-    if (sql.includes("FROM transactions WHERE LOWER(TRIM(COALESCE(matched_username")) {
+    if (sql.includes("FROM transactions WHERE") && sql.includes("LOWER(TRIM(COALESCE(matched_username")) {
       const strict = sql.includes("LOWER(TRIM(status)) IN ('paid','processed','success','completed')") && sql.includes("used=true");
       const all = [
         { trx_id: "PAIDTXN1", channel: "bkash", amount: 500, status: "PAID", created_at: new Date("2026-12-01"), used: true, matched_username: "customer-10006" },
@@ -85,7 +85,7 @@ test("profile returns photoUrl, verified status and full fields, and only confir
     assert.equal(c.billingStatus, "paid");
     assert.deepEqual(c.payments.map(p => p.trx_id), ["PAIDTXN1"]);
     assert.ok(c.payments.every(p => String(p.status).toLowerCase() !== "unmatched"));
-    const paymentsCall = captured.find(call => call.sql.includes("FROM transactions WHERE LOWER(TRIM(COALESCE(matched_username"));
+    const paymentsCall = captured.find(call => call.sql.includes("FROM transactions WHERE") && call.sql.includes("LOWER(TRIM(COALESCE(matched_username"));
     assert.ok(paymentsCall, "profile must query transactions");
     assert.match(paymentsCall.sql, /LOWER\(TRIM\(status\)\) IN \('paid','processed','success','completed'\)/);
     assert.match(paymentsCall.sql, /used=true/);
@@ -124,7 +124,7 @@ test("customer photo route serves only the logged-in customer's own photo bytes"
   const lookedUp = [], mediaFor = [];
   try {
     db.query = async (sql, params = []) => {
-      if (sql.includes("FROM customers WHERE LOWER(username)")) { lookedUp.push(params[0]); return { rows: [{ id: 10006 }] }; }
+      if (sql.includes("FROM customers WHERE") && sql.includes("LOWER(username)")) { lookedUp.push(params[0]); return { rows: [{ id: 10006 }] }; }
       if (sql.includes("FROM customer_identity_media WHERE customer_id")) { mediaFor.push(params[0]); return { rows: [{ mime: "image/jpeg", data: photoBytes, size_bytes: photoBytes.length }] }; }
       throw new Error("Unexpected database query: " + sql);
     };
@@ -149,7 +149,7 @@ test("customer photo route rejects unauthenticated requests and 404s when no pho
     await controller.photo({ headers: { cookie: "" } }, anon);
     assert.equal(anon.statusCode, 401);
     db.query = async (sql, params = []) => {
-      if (sql.includes("FROM customers WHERE LOWER(username)")) return { rows: [{ id: 10006 }] };
+      if (sql.includes("FROM customers WHERE") && sql.includes("LOWER(username)")) return { rows: [{ id: 10006 }] };
       if (sql.includes("FROM customer_identity_media WHERE customer_id")) return { rows: [] };
       throw new Error("Unexpected database query: " + sql);
     };

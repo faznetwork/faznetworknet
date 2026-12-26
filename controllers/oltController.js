@@ -2406,5 +2406,6 @@ module.exports = {
   pruneStaleInventory,
   overlayInventory,
   refreshFromWebui,
-  enrichOfflineReasons
+  enrichOfflineReasons,
+  loadOltDevice
 };

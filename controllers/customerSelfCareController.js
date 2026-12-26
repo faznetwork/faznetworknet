@@ -33,14 +33,14 @@ function daysLeft(v){if(!v)return null;const d=String(v).slice(0,10);if(!/^\d{4}
 function gb(v){return Number((Math.max(0,Number(v)||0)/1073741824).toFixed(2));}
 const WALLET_HTTP_STATUS={MIN_TOPUP:400,INVALID_AMOUNT:400,INVALID_TYPE:400,NOTE_REQUIRED:400,INVALID_IDEMPOTENCY_KEY:400,TRX_AMOUNT_MISMATCH:400,NO_PLAN_PRICE:400,TRX_NOT_FOUND:404,TRX_REFERENCE_MISMATCH:403,TRX_ALREADY_USED:409,TRX_NOT_ELIGIBLE:409,INSUFFICIENT_BALANCE:409,ROUTER_PROVISIONING_PENDING:503,WALLET_NOT_FOUND:404,OTP_REQUIRED:401,INVALID_METHOD:400};
 function walletErrorResponse(res,e){const status=WALLET_HTTP_STATUS[e?.code]||503;return res.status(status).json({success:false,message:e?.message||"Wallet request could not be completed.",code:e?.code||"WALLET_ERROR"});}
-// Resolves the logged-in PPPoE customer row for the wallet endpoints. Identity
-// is always the session subject, never the request body. Sends the 401/400/404
-// response itself and returns null when the caller must stop.
+// Resolves the logged-in PPPoE customer row for the wallet/self-care endpoints.
+// Identity is always the session subject + tenant_id, never the request body.
 async function resolveWalletCustomer(req,res){
  const s=readToken(req);
  if(!s){res.status(401).json({success:false,message:"Please sign in to view your account."});return null;}
  if(s.type!=="pppoe"){res.status(400).json({success:false,message:"This service is for PPPoE subscribers."});return null;}
- const q=await db.query("SELECT id,tenant_id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew,package_name,profile,monthly_bill,router_mac FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
+ const tid=Number(s.tenantId||req.tenantId||req.tenant?.id||1);
+ const q=await db.query("SELECT id,tenant_id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew,package_name,profile,monthly_bill,router_mac,onu_mac,caller_id,router_device_id FROM customers WHERE tenant_id=$2 AND LOWER(username)=LOWER($1) LIMIT 1",[s.sub,tid]);
  const customer=q.rows[0]||null;
  if(!customer){res.status(404).json({success:false,message:"PPPoE account could not be found."});return null;}
  return {session:s,customer};
@@ -130,9 +130,10 @@ async function profile(req,res){
    const paymentAccounts=await readMfsAccounts(),status=String(v.status||"").toLowerCase(),pending=status==="pending_claim"&&!routerUsername;
    return res.json({success:true,customer:{type:"hotspot",name:s.name||p,username:routerUsername||"Pending activation",phone:p,profile,status:pending?"Pending activation":u?.disabled?"Disabled":a?"Online":status==="expired"?"Expired":"Offline",online:Boolean(a),ip:a?.address||null,uptime:a?.uptime||null,limitUptime:u?.limitUptime||raw["limit-uptime"]||v.validity||m.validityValue||null,limitBytesTotal:total,usedBytes:used,remainingBytes:Math.max(0,total-used),limitGb:total?gb(total):null,usedGb:gb(used),remainingGb:total?gb(Math.max(0,total-used)):null,price:Number(v.price||m.price||0),paymentAccounts,payments:[]}});
   }
-  const username=s.sub,qr=await db.query("SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.email,c.installation_address,c.area_zone,c.package_name,c.profile,c.monthly_bill,c.wallet_balance,c.phone_verified_at,c.email_verified_at,c.expiration_date,c.billing_status,c.status,p.id AS linked_plan_id,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.id,p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]),u=ur.rows[0]||null;
+  const tid=Number(s.tenantId||req.tenantId||req.tenant?.id||1);
+  const username=s.sub,qr=await db.query("SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.email,c.installation_address,c.area_zone,c.package_name,c.profile,c.monthly_bill,c.wallet_balance,c.phone_verified_at,c.email_verified_at,c.expiration_date,c.billing_status,c.status,p.id AS linked_plan_id,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.id,p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE p.tenant_id=c.tenant_id AND (LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name)) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE c.tenant_id=$2 AND LOWER(c.username)=LOWER($1) LIMIT 1",[username,tid]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE tenant_id=$2 AND LOWER(username)=LOWER($1) LIMIT 1",[username,tid]),u=ur.rows[0]||null;
   if(!c&&!u)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
-  const results=await Promise.allSettled([withTimeout(mikrotikService.getActiveSessions(),"PPPoE active-session lookup"),withTimeout(mikrotikService.getPppoeLiveTraffic(username),"PPPoE live-traffic lookup"),db.query("SELECT trx_id,channel,amount,status,created_at,used,matched_username FROM transactions WHERE LOWER(TRIM(COALESCE(matched_username,'')))=LOWER($1) AND LOWER(TRIM(status)) IN ('paid','processed','success','completed') AND used=true ORDER BY created_at DESC LIMIT 25",[username]),c?.id?db.query("SELECT 1 FROM customer_identity_media WHERE customer_id=$1 AND slot='photo' LIMIT 1",[c.id]):Promise.resolve({rows:[]})]);
+  const results=await Promise.allSettled([withTimeout(mikrotikService.getActiveSessions(),"PPPoE active-session lookup"),withTimeout(mikrotikService.getPppoeLiveTraffic(username),"PPPoE live-traffic lookup"),db.query("SELECT trx_id,channel,amount,status,created_at,used,matched_username FROM transactions WHERE tenant_id=$2 AND LOWER(TRIM(COALESCE(matched_username,'')))=LOWER($1) AND LOWER(TRIM(status)) IN ('paid','processed','success','completed') AND used=true ORDER BY created_at DESC LIMIT 25",[username,tid]),c?.id?db.query("SELECT 1 FROM customer_identity_media WHERE customer_id=$1 AND slot='photo' LIMIT 1",[c.id]):Promise.resolve({rows:[]})]);
   const sessions=results[0].status==="fulfilled"?results[0].value:[],live=(Array.isArray(sessions)?sessions:[]).find(x=>String(x.username||"").toLowerCase()===username.toLowerCase())||null,traffic=results[1].status==="fulfilled"?results[1].value:null,expiry=normalizeExpiryDate(c?.expiration_date)||normalizeExpiryDate(u?.expiry_date)||null,remaining=daysLeft(expiry),payments=results[2].status==="fulfilled"?results[2].value.rows:[],latestPayment=payments[0]||null,storedBilling=String(c?.billing_status||u?.billing_status||"").trim().toLowerCase(),latestPaymentStatus=String(latestPayment?.status||"").trim().toLowerCase(),billingStatus=["paid","processed","success","completed"].includes(latestPaymentStatus)?"paid":storedBilling||"unpaid";
   const hasPhoto=results[3]&&results[3].status==="fulfilled"&&Array.isArray(results[3].value.rows)&&results[3].value.rows.length>0;
   const status=remaining!==null&&remaining<0?"Expired":(c?.status==="inactive"||u?.disabled?"Suspended":live?"Active":"Offline");
@@ -258,7 +259,8 @@ async function listPackages(req,res){
  try{
   const resolved=await resolveWalletCustomer(req,res);
   if(!resolved)return;
-  const result=await db.query("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages ORDER BY price ASC");
+  const {customer}=resolved;
+  const result=await db.query("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages WHERE tenant_id=$1 ORDER BY price ASC",[customer.tenant_id]);
   // Consumer plans only: the packages table also holds internal/system
   // MikroTik PPP profiles (default, vpn, default-encryption,
   // EXPIRED-PROFILE, some priced ৳0) which must never be offered to a
@@ -278,7 +280,7 @@ async function createPackageChangeRequest(req,res){
   if(!Number.isSafeInteger(requestedPackageId)||requestedPackageId<=0)return res.status(400).json({success:false,message:"Choose a package to request."});
   const note=String(req.body?.note||"").trim();
   if(note.length>500)return res.status(400).json({success:false,message:"Note must be 500 characters or less."});
-  const planResult=await db.query("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages WHERE id=$1 LIMIT 1",[requestedPackageId]);
+  const planResult=await db.query("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages WHERE id=$1 AND tenant_id=$2 LIMIT 1",[requestedPackageId,customer.tenant_id]);
   const plan=planResult.rows[0]||null;
   if(!plan)return res.status(404).json({success:false,message:"Package not found."});
   // Consumer plans only: reject a request targeting a ৳0 / system or
@@ -287,7 +289,7 @@ async function createPackageChangeRequest(req,res){
   if(!isConsumerPackage(plan))return res.status(400).json({success:false,message:"That package is not available for a package change request."});
   // Same-as-current: resolve the customer's current package the same way
   // profile() does (profile first, then package_name).
-  const currentResult=await db.query("SELECT p.id FROM packages p WHERE LOWER(p.profile_name)=LOWER($1) OR LOWER(p.plan_name)=LOWER($2) OR LOWER(p.profile_name)=LOWER($2) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER($1) THEN 0 WHEN LOWER(p.plan_name)=LOWER($2) THEN 1 ELSE 2 END,p.id ASC LIMIT 1",[customer.profile||"",customer.package_name||""]);
+  const currentResult=await db.query("SELECT p.id FROM packages p WHERE p.tenant_id=$3 AND (LOWER(p.profile_name)=LOWER($1) OR LOWER(p.plan_name)=LOWER($2) OR LOWER(p.profile_name)=LOWER($2)) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER($1) THEN 0 WHEN LOWER(p.plan_name)=LOWER($2) THEN 1 ELSE 2 END,p.id ASC LIMIT 1",[customer.profile||"",customer.package_name||"",customer.tenant_id]);
   const currentPackageId=currentResult.rows[0]?.id||null;
   if(currentPackageId&&Number(currentPackageId)===requestedPackageId)return res.status(400).json({success:false,message:"You are already on this plan."});
   const pending=await db.query("SELECT id FROM package_change_requests WHERE customer_id=$1 AND status='pending' LIMIT 1",[customer.id]);
@@ -506,7 +508,8 @@ async function usage(req,res){
  const s=readToken(req);if(!s)return res.status(401).json({success:false,message:"Please sign in to view your account."});
  if(s.type!=="pppoe")return res.status(400).json({success:false,message:"Usage history is available for PPPoE subscribers."});
  try{
-  const q=await db.query("SELECT c.id,c.username,c.expiration_date,c.billing_cycle,c.billing_duration_days,c.connection_date,c.last_paid_at,pay.last_payment_date,c.fup_throttled,c.fup_throttled_at,c.fup_cycle_bytes,c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode FROM customers c LEFT JOIN LATERAL (SELECT pk.fup_enabled,pk.fup_cap_bytes,pk.fup_rate_limit,pk.fup_throttle_profile,pk.fup_reset_mode,pk.fup_warn_percent,pk.fup_action_mode FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE LEFT JOIN LATERAL (SELECT (t.created_at AT TIME ZONE 'Asia/Dhaka')::date AS last_payment_date FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND t.status IN ('PAID','processed') AND t.used=TRUE AND COALESCE(t.service_type,'pppoe')='pppoe' AND COALESCE(t.claim_flow,'') NOT IN ('wallet','hotspot','force_hotspot','saas') AND t.amount>0 ORDER BY t.created_at DESC LIMIT 1) pay ON TRUE WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[s.sub]);
+  const tid=Number(s.tenantId||req.tenantId||req.tenant?.id||1);
+  const q=await db.query("SELECT c.id,c.username,c.expiration_date,c.billing_cycle,c.billing_duration_days,c.connection_date,c.last_paid_at,pay.last_payment_date,c.fup_throttled,c.fup_throttled_at,c.fup_cycle_bytes,c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode FROM customers c LEFT JOIN LATERAL (SELECT pk.fup_enabled,pk.fup_cap_bytes,pk.fup_rate_limit,pk.fup_throttle_profile,pk.fup_reset_mode,pk.fup_warn_percent,pk.fup_action_mode FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE LEFT JOIN LATERAL (SELECT (t.created_at AT TIME ZONE 'Asia/Dhaka')::date AS last_payment_date FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND t.status IN ('PAID','processed') AND t.used=TRUE AND COALESCE(t.service_type,'pppoe')='pppoe' AND COALESCE(t.claim_flow,'') NOT IN ('wallet','hotspot','force_hotspot','saas') AND t.amount>0 ORDER BY t.created_at DESC LIMIT 1) pay ON TRUE WHERE c.tenant_id=$2 AND LOWER(c.username)=LOWER($1) LIMIT 1",[s.sub,tid]);
   const customer=q.rows[0];
   if(!customer)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
   // Same shared usage service as the admin 360 endpoint: one cycle
@@ -526,7 +529,8 @@ async function photo(req,res){
  if(!s)return res.status(401).json({success:false,message:"Please sign in to view your account."});
  if(s.type!=="pppoe")return res.status(404).json({success:false,message:"No photo saved for this account."});
  try{
-  const q=await db.query("SELECT id FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
+  const tid=Number(s.tenantId||req.tenantId||req.tenant?.id||1);
+  const q=await db.query("SELECT id FROM customers WHERE tenant_id=$2 AND LOWER(username)=LOWER($1) LIMIT 1",[s.sub,tid]);
   const customer=q.rows[0]||null;
   if(!customer)return res.status(404).json({success:false,message:"No photo saved for this account."});
   const media=await db.query("SELECT mime, data, size_bytes FROM customer_identity_media WHERE customer_id=$1 AND slot='photo' LIMIT 1",[customer.id]);
@@ -596,4 +600,258 @@ async function downloadReceiptPdf(req,res){
   return res.send(pdfBuffer);
  }catch(e){console.error("[Customer self-care receipt PDF]",e);return res.status(500).json({success:false,message:"Unable to generate PDF receipt."});}
 }
-module.exports={login,logout,profile,renew,usage,photo,getWallet,downloadInvoicePdf,downloadReceiptPdf,setWalletAutoRenew,getReferrals,createSupportTicket,listSupportTickets,listPackages,createPackageChangeRequest,listPackageChangeRequests,createMacResetRequest,listMacResetRequests,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,sendMacResetOtp,verifyMacResetOtp,readToken,issueToken};
+const COOLDOWN_SECONDS={onu_reboot:120,onu_reset:120,pppoe_refresh:60,speedtest:15};
+const actionCooldowns=new Map();
+const SPEEDTEST_MIN_BYTES=65536;
+const SPEEDTEST_DEFAULT_BYTES=2*1024*1024;
+const SPEEDTEST_MAX_DOWNLOAD_BYTES=5*1024*1024;
+const SPEEDTEST_MAX_UPLOAD_BYTES=3*1024*1024;
+const SPEEDTEST_CHUNK=Buffer.alloc(65536,0x5a);
+let hardwareDepsOverride={};
+function setHardwareDeps(deps){hardwareDepsOverride=deps&&typeof deps==="object"?deps:{};}
+function checkCooldown(tenantId,customerId,action,cooldownSec,now=Date.now()){
+ const key=`${Number(tenantId)}:${Number(customerId)}:${action}`;
+ const until=actionCooldowns.get(key)||0;
+ if(until>now){
+  return {allowed:false,retryAfterSec:Math.max(1,Math.ceil((until-now)/1000))};
+ }
+ return {allowed:true,retryAfterSec:0};
+}
+function markCooldown(tenantId,customerId,action,cooldownSec,now=Date.now()){
+ if(actionCooldowns.size>5000){
+  for(const [k,v] of actionCooldowns.entries()){if(v<=now)actionCooldowns.delete(k);}
+ }
+ actionCooldowns.set(`${Number(tenantId)}:${Number(customerId)}:${action}`,now+cooldownSec*1000);
+}
+function classifySignalHealth(rxPowerDbm){
+ if(rxPowerDbm===null||rxPowerDbm===undefined||rxPowerDbm==="")return "unknown";
+ const rx=Number(rxPowerDbm);
+ if(!Number.isFinite(rx))return "unknown";
+ if(rx>=-25)return "good";
+ if(rx>=-28)return "warning";
+ return "critical";
+}
+async function findCustomerLinkedOnu(customer){
+ const onuMac=normalizeMac(customer?.onu_mac);
+ const routerMac=normalizeMac(customer?.router_mac);
+ const callerMac=normalizeMac(customer?.caller_id);
+ const learnedCandidates=[routerMac,callerMac].filter(Boolean);
+ if(!onuMac&&!learnedCandidates.length)return null;
+ const r=await db.query(
+  `SELECT o.olt_device_id,o.onu_id,o.pon_port,o.onu_mac,o.status,o.rx_power_dbm,o.tx_power_dbm,o.observed_at
+     FROM olt_onu_inventory o
+     JOIN network_devices nd ON nd.id=o.olt_device_id AND nd.tenant_id=o.tenant_id
+    WHERE o.tenant_id=$1
+      AND (($2::macaddr IS NOT NULL AND o.onu_mac=$2::macaddr) OR (cardinality($3::text[])>0 AND o.learned_macs ?| $3::text[]))
+    ORDER BY o.observed_at DESC LIMIT 1`,
+  [customer.tenant_id,onuMac||null,learnedCandidates]
+ );
+ return r.rows[0]||null;
+}
+async function getOnuStatus(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const onu=await findCustomerLinkedOnu(customer).catch(()=>null);
+  if(!onu){
+   return res.json({success:true,linked:false});
+  }
+  const rx=onu.rx_power_dbm==null?null:Number(onu.rx_power_dbm);
+  const tx=onu.tx_power_dbm==null?null:Number(onu.tx_power_dbm);
+  return res.json({
+   success:true,
+   linked:true,
+   status:String(onu.status||"unknown"),
+   rxPowerDbm:rx,
+   txPowerDbm:tx,
+   signalHealth:classifySignalHealth(rx),
+   ponPort:onu.pon_port||null,
+   onuId:onu.onu_id,
+   observedAt:onu.observed_at||null,
+   canReboot:true,
+   canReset:true
+  });
+ }catch(e){
+  console.error("[Customer self-care ONU status]",e);
+  return res.json({success:true,linked:false});
+ }
+}
+async function runCustomerOnuAction(req,res,kind){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const actionKey=kind==="reset"?"onu_reset":"onu_reboot";
+  const cooldownSec=COOLDOWN_SECONDS[actionKey];
+  const cd=checkCooldown(customer.tenant_id,customer.id,actionKey,cooldownSec);
+  if(!cd.allowed){
+   return res.status(429).json({success:false,error:`Please wait ${cd.retryAfterSec}s before trying again.`,retryAfterSec:cd.retryAfterSec});
+  }
+  // Strictly resolve customer's OWN linked ONU; ignore any req.body IDs (zero IDOR).
+  const linked=await findCustomerLinkedOnu(customer);
+  if(!linked){
+   return res.status(404).json({success:false,error:"No ONU is linked to your account."});
+  }
+  const loadDevice=hardwareDepsOverride.loadOltDevice||require("./oltController").loadOltDevice;
+  const device=await loadDevice(linked.olt_device_id,customer.tenant_id);
+  if(!device||Number(device.tenantId??device.tenant_id??customer.tenant_id)!==Number(customer.tenant_id)){
+   return res.status(404).json({success:false,error:"Linked OLT device is unavailable."});
+  }
+  const coordinator=hardwareDepsOverride.coordinator||require("../services/olt/coordinator");
+  const vsolCli=hardwareDepsOverride.vsolCli||require("../services/olt/vsolCli");
+  await coordinator.run(device,{timeoutMs:25000},(signal)=>
+   kind==="reset"
+    ? vsolCli.resetOnu(device,linked.onu_id,{signal})
+    : vsolCli.instantRebootOnu(device,linked.onu_id,{signal})
+  );
+  markCooldown(customer.tenant_id,customer.id,actionKey,cooldownSec);
+  const auditFn=hardwareDepsOverride.audit||require("../services/auditService").audit;
+  await auditFn(req,{
+   action:kind==="reset"?"CUSTOMER_ONU_RESET":"CUSTOMER_ONU_REBOOT",
+   resourceType:"customer",
+   resourceId:customer.id,
+   after:{oltDeviceId:linked.olt_device_id,onuId:linked.onu_id}
+  }).catch(()=>{});
+  return res.json({
+   success:true,
+   ok:true,
+   message:kind==="reset"?"ONU reset command sent. Your fiber box will reconnect shortly.":"ONU reboot command sent. Your fiber box will restart in a moment.",
+   cooldownSec
+  });
+ }catch(e){
+  console.error("[Customer self-care ONU action:"+kind+"]",e);
+  return res.status(503).json({success:false,error:e?.message||"Unable to complete ONU action right now."});
+ }
+}
+async function rebootCustomerOnu(req,res){return runCustomerOnuAction(req,res,"reboot");}
+async function resetCustomerOnu(req,res){return runCustomerOnuAction(req,res,"reset");}
+async function refreshPppoeSession(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const cooldownSec=COOLDOWN_SECONDS.pppoe_refresh;
+  const cd=checkCooldown(customer.tenant_id,customer.id,"pppoe_refresh",cooldownSec);
+  if(!cd.allowed){
+   return res.status(429).json({success:false,error:`Please wait ${cd.retryAfterSec}s before refreshing again.`,retryAfterSec:cd.retryAfterSec});
+  }
+  const mt=hardwareDepsOverride.mikrotikService||mikrotikService;
+  const routerSvc=customer.router_device_id&&typeof mt.getMikroTikService==="function"
+   ? await mt.getMikroTikService(customer.router_device_id)
+   : mt;
+  const result=await withTimeout(routerSvc.kickActiveUser(customer.username),"Customer PPPoE refresh",7000);
+  markCooldown(customer.tenant_id,customer.id,"pppoe_refresh",cooldownSec);
+  const auditFn=hardwareDepsOverride.audit||require("../services/auditService").audit;
+  await auditFn(req,{
+   action:"CUSTOMER_PPPOE_REFRESH",
+   resourceType:"customer",
+   resourceId:customer.id,
+   after:{username:customer.username,kicked:Boolean(result?.kicked)}
+  }).catch(()=>{});
+  return res.json({
+   success:true,
+   ok:true,
+   kicked:Boolean(result?.kicked),
+   message:result?.kicked?"Connection refreshed. Your router will reconnect in a few seconds.":"Your session is currently offline. Power cycle your router if needed.",
+   cooldownSec
+  });
+ }catch(e){
+  console.error("[Customer self-care PPPoE refresh]",e);
+  return res.status(503).json({success:false,error:"Unable to refresh connection right now. Please try again shortly."});
+ }
+}
+async function getLiveSpeed(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const mt=hardwareDepsOverride.mikrotikService||mikrotikService;
+  const traffic=await withTimeout(mt.getPppoeLiveTraffic(customer.username),"Customer live speed",4000);
+  if(!traffic){
+   return res.json({success:true,online:false,downloadMbps:0,uploadMbps:0,timestamp:Date.now()});
+  }
+  return res.json({
+   success:true,
+   online:true,
+   downloadMbps:Number((Number(traffic.txBitsPerSecond||0)/1000000).toFixed(2)),
+   uploadMbps:Number((Number(traffic.rxBitsPerSecond||0)/1000000).toFixed(2)),
+   timestamp:Date.now()
+  });
+ }catch(_){
+  return res.json({success:true,online:false,downloadMbps:0,uploadMbps:0,timestamp:Date.now()});
+ }
+}
+async function speedtestPing(req,res){
+ res.set("Cache-Control","no-store, private");
+ const s=readToken(req);
+ if(!s)return res.status(401).json({success:false,message:"Please sign in to view your account."});
+ return res.json({success:true,ok:true,ts:Date.now()});
+}
+async function speedtestDownload(req,res){
+ res.set("Cache-Control","no-store, private");
+ const resolved=await resolveWalletCustomer(req,res);
+ if(!resolved)return;
+ const {customer}=resolved;
+ const cd=checkCooldown(customer.tenant_id,customer.id,"speedtest",COOLDOWN_SECONDS.speedtest);
+ if(!cd.allowed){
+  return res.status(429).json({success:false,error:`Please wait ${cd.retryAfterSec}s before starting another speed test.`,retryAfterSec:cd.retryAfterSec});
+ }
+ markCooldown(customer.tenant_id,customer.id,"speedtest",COOLDOWN_SECONDS.speedtest);
+ const raw=Number(req.query?.bytes);
+ const totalBytes=Number.isFinite(raw)?Math.min(SPEEDTEST_MAX_DOWNLOAD_BYTES,Math.max(SPEEDTEST_MIN_BYTES,Math.floor(raw))):SPEEDTEST_DEFAULT_BYTES;
+ res.setHeader("Content-Type","application/octet-stream");
+ res.setHeader("Content-Length",String(totalBytes));
+ let remaining=totalBytes;
+ while(remaining>0){
+  const n=Math.min(remaining,SPEEDTEST_CHUNK.length);
+  const chunk=n===SPEEDTEST_CHUNK.length?SPEEDTEST_CHUNK:SPEEDTEST_CHUNK.subarray(0,n);
+  res.write(chunk);
+  remaining-=n;
+ }
+ return res.end();
+}
+async function speedtestUpload(req,res){
+ res.set("Cache-Control","no-store, private");
+ const resolved=await resolveWalletCustomer(req,res);
+ if(!resolved)return;
+ const cl=Number(req.headers["content-length"]);
+ if(Number.isFinite(cl)&&cl>SPEEDTEST_MAX_UPLOAD_BYTES){
+  return res.status(413).json({success:false,error:"Upload test payload exceeds 3 MB limit."});
+ }
+ if(Buffer.isBuffer(req.body)){
+  if(req.body.length>SPEEDTEST_MAX_UPLOAD_BYTES){
+   return res.status(413).json({success:false,error:"Upload test payload exceeds 3 MB limit."});
+  }
+  return res.json({success:true,ok:true,receivedBytes:req.body.length});
+ }
+ let receivedBytes=0;
+ let aborted=false;
+ return new Promise((resolve)=>{
+  req.on("data",(chunk)=>{
+   if(aborted)return;
+   receivedBytes+=chunk.length;
+   if(receivedBytes>SPEEDTEST_MAX_UPLOAD_BYTES){
+    aborted=true;
+    if(!res.headersSent)res.status(413).json({success:false,error:"Upload test payload exceeds 3 MB limit."});
+    if(typeof req.destroy==="function")req.destroy();
+    resolve();
+   }
+  });
+  req.on("end",()=>{
+   if(aborted)return;
+   res.json({success:true,ok:true,receivedBytes});
+   resolve();
+  });
+  req.on("error",()=>{
+   if(aborted)return;
+   if(!res.headersSent)res.status(400).json({success:false,error:"Upload stream interrupted."});
+   resolve();
+  });
+ });
+}
+module.exports={login,logout,profile,renew,usage,photo,getWallet,downloadInvoicePdf,downloadReceiptPdf,setWalletAutoRenew,getReferrals,createSupportTicket,listSupportTickets,listPackages,createPackageChangeRequest,listPackageChangeRequests,createMacResetRequest,listMacResetRequests,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,sendMacResetOtp,verifyMacResetOtp,getOnuStatus,rebootCustomerOnu,resetCustomerOnu,refreshPppoeSession,getLiveSpeed,speedtestPing,speedtestDownload,speedtestUpload,readToken,issueToken,_testHelpers:{actionCooldowns,classifySignalHealth,setHardwareDeps}};
